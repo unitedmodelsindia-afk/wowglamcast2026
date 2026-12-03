@@ -568,7 +568,7 @@ def gui():
                 self.vars["model"].set(list(MODELS)[0])
 
             def sec(t):
-                ttk.Label(right, text=t, style="H.TLabel").pack(anchor="w", pady=(8, 3))
+                ttk.Label(right, text=t, style="H.TLabel").pack(anchor="w", pady=(5, 1))
 
             def combo(var, vals, w=40):
                 cb = ttk.Combobox(right, textvariable=var, values=vals, state="readonly", width=w)
@@ -608,15 +608,19 @@ def gui():
             ttk.Checkbutton(right, text="Asli HDR10 file (sirf HDR TV / YouTube HDR)", variable=self.vars["hdr10"]).pack(anchor="w")
 
             sec("QUALITY / DEVICE")
-            combo(self.vars["quality"], ["Ultra (best)", "High", "Fast encode"])
-            combo(self.vars["device"], ["Auto (GPU, warna CPU)", "GPU 0", "GPU 1", "CPU (bahut dheema)"])
+            qd = ttk.Frame(right, style="Panel.TFrame")
+            qd.pack(fill="x")
+            ttk.Combobox(qd, textvariable=self.vars["quality"], values=["Ultra (best)", "High", "Fast encode"],
+                         state="readonly", width=14).pack(side="left")
+            ttk.Combobox(qd, textvariable=self.vars["device"], values=["Auto (GPU, warna CPU)", "GPU 0", "GPU 1",
+                         "CPU (bahut dheema)"], state="readonly", width=22).pack(side="left", padx=(6, 0), fill="x", expand=True)
 
             sec("SAVE FOLDER")
             of = ttk.Frame(right, style="Panel.TFrame")
             of.pack(fill="x")
             ttk.Entry(of, textvariable=self.vars["out"], width=30).pack(side="left", fill="x", expand=True)
             ttk.Button(of, text="...", width=3, command=self.pick_out).pack(side="left", padx=(4, 0))
-            ttk.Button(right, text="Folder kholo", command=self.open_out).pack(anchor="w", pady=(4, 0))
+            ttk.Button(of, text="Kholo", command=self.open_out).pack(side="left", padx=(4, 0))
 
             self.log(f"{APP} v{VER} tayyar. Video daalo, settings chuno, 'UPSCALE SHURU KARO' dabao.")
             self.log("Tip: pehle 'Preview' se 1 frame dekh lo. GPU (Nvidia/AMD/Intel) ho to bahut tez chalta hai.")

@@ -66,19 +66,19 @@ jobs:
       - name: Build exe
         shell: pwsh
         run: |
-          pip install pyinstaller==6.11.1 pillow
+          pip install pyinstaller==6.11.1 pillow windnd
           $dlls = (Get-ChildItem *.dll | ForEach-Object { "--add-binary"; "$($_.Name);." })
           pyinstaller --noconfirm --onefile --windowed --name AK_Video_Upscaler_Pro --icon app.ico `
             --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." `
             --add-binary "realesrgan-ncnn-vulkan.exe;." --add-binary "rife-ncnn-vulkan.exe;." @dlls `
-            --add-data "esrgan_models;esrgan_models" --add-data "rife-v4.6;rife-v4.6" --add-binary "lavapipe\vulkan_lvp.dll;lavapipe" --add-data "lavapipe\lvp_icd.x86_64.json;lavapipe" --add-data "app.ico;." `
+            --add-data "esrgan_models;esrgan_models" --add-data "rife-v4.6;rife-v4.6" --add-binary "lavapipe\vulkan_lvp.dll;lavapipe" --add-data "lavapipe\lvp_icd.x86_64.json;lavapipe" --add-data "app.ico;." --hidden-import windnd `
             ak_upscaler.py
           Get-Item dist\AK_Video_Upscaler_Pro.exe | Select-Object Length
       - name: GUI screenshot
         continue-on-error: true
         shell: pwsh
         run: |
-          $p = Start-Process dist\AK_Video_Upscaler_Pro.exe -PassThru
+          $p = Start-Process dist\AK_Video_Upscaler_Pro.exe -ArgumentList "`"$PWD\t.mp4`"" -PassThru
           Start-Sleep 25
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -92,8 +92,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete upscaler-pro-v11 --yes --cleanup-tag 2>$null
+          gh release delete upscaler-pro-v12 --yes --cleanup-tag 2>$null
           $assets = @("dist\AK_Video_Upscaler_Pro.exe")
           if (Test-Path gui.png) { $assets += "gui.png" }
           if (Test-Path smoke_x4plus.mp4) { $assets += "smoke_x4plus.mp4" }
-          gh release create upscaler-pro-v11 @assets --target upscaler-pro-app --title "AK Video Upscaler Pro v1.1" --notes "Windows exe"
+          gh release create upscaler-pro-v12 @assets --target upscaler-pro-app --title "AK Video Upscaler Pro v1.2" --notes "Windows exe"

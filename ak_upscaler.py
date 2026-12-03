@@ -7,7 +7,7 @@ import os, sys, json, time, shutil, subprocess, threading, queue, tempfile, math
 from fractions import Fraction
 
 APP = "AK Video Upscaler Pro"
-VER = "1.1"
+VER = "1.2"
 NOWIN = 0x08000000 if os.name == "nt" else 0
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -58,6 +58,7 @@ MODELS = {
     "Best - Asli camera detail (Real-ESRGAN x4plus)": "realesrgan-x4plus",
     "Fast - Video model (AnimeVideo v3)": "realesr-animevideov3",
 }
+VID_EXT = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".3gp", ".mts", ".ts")
 SOURCES = {
     "AI video (Flow / Veo / Kling)": "ai",
     "Mobile shoot - Cinema 24 fps": "mob24",
@@ -526,7 +527,7 @@ def gui():
                                  font=("Segoe UI", 10), borderwidth=0, highlightthickness=0, activestyle="none")
             self.lb.pack(fill="both", expand=True, pady=8)
             self.lb.bind("<<ListboxSelect>>", lambda e: self.show_info())
-            self.info = ttk.Label(left, text="Ek ya zyada video daalo (MP4, MOV, MKV, WEBM).", style="M.TLabel")
+            self.info = ttk.Label(left, text="Video (ya poora folder) yahan DRAG & DROP karo, ya '+ Video daalo' dabao.", style="M.TLabel")
             self.info.pack(fill="x")
 
             pv = ttk.Frame(left, style="Panel.TFrame")
@@ -633,11 +634,26 @@ def gui():
         def add(self):
             fs = filedialog.askopenfilenames(title="Video chuno", filetypes=[
                 ("Video", "*.mp4 *.mov *.mkv *.webm *.avi *.m4v"), ("Sab", "*.*")])
+            self.add_files(fs)
+
+        def add_files(self, items):
+            fs = []
+            for it in items:
+                it = os.path.abspath(str(it).strip().strip('"'))
+                if os.path.isdir(it):
+                    for r, _, names in os.walk(it):
+                        fs += [os.path.join(r, n) for n in sorted(names) if n.lower().endswith(VID_EXT)]
+                elif it.lower().endswith(VID_EXT) and os.path.isfile(it):
+                    fs.append(it)
+            skipped = len(items) - len([i for i in items if os.path.isdir(str(i).strip('"'))]) - len(fs)
+            if skipped > 0:
+                self.log(f"{skipped} file video nahi thi, chhod di.")
             for f in fs:
                 if f not in self.files:
                     self.files.append(f)
                     self.lb.insert("end", "  " + os.path.basename(f))
             if fs:
+                self.log(f"{len(fs)} video jud gaye.")
                 self.lb.selection_clear(0, "end")
                 self.lb.selection_set("end")
                 self.show_info()
@@ -841,7 +857,19 @@ def gui():
             self.log("Preview ready.")
 
     root = tk.Tk()
-    App(root)
+    app = App(root)
+    try:
+        import windnd
+
+        def dropped(paths):
+            ps = [p.decode("utf-8", "replace") if isinstance(p, bytes) else p for p in paths]
+            root.after(10, lambda: app.add_files(ps))
+        windnd.hook_dropfiles(root, func=dropped, force_unicode=True)
+    except Exception as e:
+        app.log("Drag & drop band (" + str(e)[:80] + ") - '+ Video daalo' use karo.")
+    start = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if start:  # EXE icon pe video chhoda
+        root.after(300, lambda: app.add_files(start))
     root.mainloop()
 
 

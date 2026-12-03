@@ -1,0 +1,36 @@
+name: build-wm-remover
+on:
+  push:
+    branches: [wm-remover-app]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: FFmpeg
+        shell: pwsh
+        run: |
+          curl.exe -L --fail --retry 5 -o ff.zip https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+          Expand-Archive ff.zip ff
+          $d = Get-ChildItem ff -Directory | Select-Object -First 1
+          Copy-Item "$($d.FullName)\bin\ffmpeg.exe" .
+          Copy-Item "$($d.FullName)\bin\ffprobe.exe" .
+          .\ffmpeg.exe -version | Select-Object -First 1
+      - name: Build exe
+        shell: pwsh
+        run: |
+          pip install pyinstaller==6.11.1
+          pyinstaller --noconfirm --onefile --windowed --name AK_Watermark_Remover --icon app.ico --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." --add-data "app.ico;." wm_remover.py
+          Get-Item dist\AK_Watermark_Remover.exe | Select-Object Length
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete wm-remover-v1 --yes --cleanup-tag 2>$null
+          gh release create wm-remover-v1 dist\AK_Watermark_Remover.exe --target wm-remover-app --title "AK Watermark Remover v1.0" --notes "Windows exe"

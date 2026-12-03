@@ -50,6 +50,7 @@ jobs:
         run: |
           pip install pillow
           .\ffmpeg.exe -v error -y -f lavfi -i testsrc2=s=90x160:r=24:d=0.125 -f lavfi -i sine=d=0.25 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest t.mp4
+          .\ffmpeg.exe -v error -y -f lavfi -i "color=c=black@0.0:s=400x200,format=rgba" -frames:v 1 ak_logo.png
           .\ffmpeg.exe -v error -y -ss 1 -i rl\onepiece_demo.mp4 -t 0.09 -vf scale=-2:120 -c:v libx264 -pix_fmt yuv420p t2.mp4
           # runner is admin -> loader ignores env vars; register lavapipe ICD only for this CI test
           $j = (Resolve-Path lavapipe\lvp_icd.x86_64.json).Path
@@ -78,7 +79,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          $p = Start-Process dist\AK_Video_Upscaler_Pro.exe -ArgumentList "`"$PWD\t.mp4`"" -PassThru
+          $p = Start-Process dist\AK_Video_Upscaler_Pro.exe -ArgumentList "`"$PWD\t.mp4`" `"$PWD\ak_logo.png`"" -PassThru
           Start-Sleep 25
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -92,8 +93,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete upscaler-pro-v12 --yes --cleanup-tag 2>$null
+          gh release delete upscaler-pro-v13 --yes --cleanup-tag 2>$null
           $assets = @("dist\AK_Video_Upscaler_Pro.exe")
           if (Test-Path gui.png) { $assets += "gui.png" }
           if (Test-Path smoke_x4plus.mp4) { $assets += "smoke_x4plus.mp4" }
-          gh release create upscaler-pro-v12 @assets --target upscaler-pro-app --title "AK Video Upscaler Pro v1.2" --notes "Windows exe"
+          gh release create upscaler-pro-v13 @assets --target upscaler-pro-app --title "AK Video Upscaler Pro v1.3" --notes "Windows exe"

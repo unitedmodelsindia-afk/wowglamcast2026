@@ -7,7 +7,7 @@ import os, sys, json, time, shutil, subprocess, threading, queue, tempfile, math
 from fractions import Fraction
 
 APP = "AK Video Upscaler Pro"
-VER = "1.2"
+VER = "1.3"
 NOWIN = 0x08000000 if os.name == "nt" else 0
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -371,6 +371,8 @@ class Job:
         o = self.o
         f = [f"scale={tw}:{th}:flags=lanczos+accurate_rnd+full_chroma_int"]
         f += look_filters(o["look"], o["sharp"], o["grain"], o["deflicker"])
+        self.vf_pre, self.tw = ",".join(f), tw
+        f = []
         if o["hdr10"]:
             f += ["scale=out_color_matrix=bt709:out_range=tv", "format=yuv444p",
                   "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
@@ -378,12 +380,19 @@ class Job:
                   "zscale=t=smpte2084:m=bt2020nc:r=tv", "format=yuv420p10le"]
         else:
             f += ["scale=out_color_matrix=bt709:out_range=tv", "format=yuv420p"]
-        return ",".join(f)
+        self.vf_tail = ",".join(f)
+        return self.vf_pre + "," + self.vf_tail
 
     def encode_seg(self, bout, fps, vf, seg):
         o = self.o
-        args = ["-framerate", f"{fps.numerator}/{fps.denominator}", "-i", os.path.join(bout, "%06d.png"),
-                "-vf", vf, "-r", f"{fps.numerator}/{fps.denominator}"]
+        args = ["-framerate", f"{fps.numerator}/{fps.denominator}", "-i", os.path.join(bout, "%06d.png")]
+        lg = logo_filter(o, self.tw)
+        if lg:
+            args += ["-i", o["logo"], "-filter_complex",
+                     f"[0:v]{self.vf_pre}[b];[1:v]{lg[0]}[l];[b][l]{lg[1]},{self.vf_tail}[v]", "-map", "[v]"]
+        else:
+            args += ["-vf", vf]
+        args += ["-r", f"{fps.numerator}/{fps.denominator}"]
         if o["hdr10"]:
             args += ["-c:v", "libx265", "-preset", "medium", "-crf", str(o["crf"] + 2),
                      "-x265-params", "log-level=error:hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:"
@@ -399,6 +408,25 @@ class Job:
         self.ff(args, "Encode")
 
 
+LOGO_POS = {"Upar daayen": "TR", "Upar baayen": "TL", "Neeche daayen": "BR", "Neeche baayen": "BL", "Beech mein": "C"}
+LOGO_SIZE = {"Chhota (8%)": 8, "Medium (12%)": 12, "Bada (18%)": 18, "Extra bada (25%)": 25}
+LOGO_OP = {"100% (pura)": 1.0, "85%": 0.85, "70%": 0.7, "50% (halka)": 0.5, "30% (bahut halka)": 0.3}
+IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+
+
+def logo_filter(o, tw):
+    """(logo chain, overlay) or None. Size = % of video width, margin = 3%."""
+    lp = o.get("logo") or ""
+    if not lp or not os.path.isfile(lp):
+        return None
+    lw = max(16, int(tw * o.get("logo_size", 12) / 100) // 2 * 2)
+    m = max(8, int(tw * 0.03))
+    xy = {"TR": (f"W-w-{m}", f"{m}"), "TL": (f"{m}", f"{m}"), "BR": (f"W-w-{m}", f"H-h-{m}"),
+          "BL": (f"{m}", f"H-h-{m}"), "C": ("(W-w)/2", "(H-h)/2")}[o.get("logo_pos", "TR")]
+    chain = f"scale={lw}:-1:flags=lanczos,format=rgba,colorchannelmixer=aa={o.get('logo_op', 0.85)}"
+    return chain, f"overlay={xy[0]}:{xy[1]}:format=auto"
+
+
 def fmt_t(s):
     s = int(max(0, s))
     return f"{s // 60} min {s % 60:02d} sec" if s >= 60 else f"{s} sec"
@@ -407,7 +435,8 @@ def fmt_t(s):
 def default_opts():
     return {"source": "ai", "stab": True, "short": 1080, "model": "realesrgan-x4plus", "look": "natural", "sharp": 0.3, "grain": 0,
             "deflicker": True, "smooth": False, "hdr10": False, "device": "auto", "device_label": "Auto",
-            "crf": 15, "preset": "slow", "batch": 40, "tile": 0}
+            "crf": 15, "preset": "slow", "batch": 40, "tile": 0,
+            "logo": "", "logo_pos": "TR", "logo_size": 12, "logo_op": 0.85}
 
 
 # ------------------------------------------------------------------ GUI
@@ -527,8 +556,11 @@ def gui():
                                  font=("Segoe UI", 10), borderwidth=0, highlightthickness=0, activestyle="none")
             self.lb.pack(fill="both", expand=True, pady=8)
             self.lb.bind("<<ListboxSelect>>", lambda e: self.show_info())
-            self.info = ttk.Label(left, text="Video (ya poora folder) yahan DRAG & DROP karo, ya '+ Video daalo' dabao.", style="M.TLabel")
+            self.info = ttk.Label(left, text="Video / folder / logo PNG yahan DRAG & DROP karo, ya '+ Video daalo' dabao.", style="M.TLabel")
             self.info.pack(fill="x")
+
+            self.lgf = lgf = ttk.Frame(left, style="Panel.TFrame")
+            lgf.pack(fill="x", pady=(6, 0))
 
             pv = ttk.Frame(left, style="Panel.TFrame")
             pv.pack(fill="x", pady=(8, 0))
@@ -555,12 +587,31 @@ def gui():
                 "hdr10": tk.BooleanVar(value=c.get("hdr10", False)),
                 "source": tk.StringVar(value=c.get("source", list(SOURCES)[0])),
                 "stab": tk.BooleanVar(value=c.get("stab", True)),
+                "logo": tk.StringVar(value=c.get("logo", "")),
+                "logo_pos": tk.StringVar(value=c.get("logo_pos", list(LOGO_POS)[0])),
+                "logo_size": tk.StringVar(value=c.get("logo_size", list(LOGO_SIZE)[1])),
+                "logo_op": tk.StringVar(value=c.get("logo_op", list(LOGO_OP)[1])),
                 "device": tk.StringVar(value=c.get("device", "Auto (GPU, warna CPU)")),
                 "quality": tk.StringVar(value=c.get("quality", "Ultra (best)")),
                 "out": tk.StringVar(value=c.get("out", os.path.join(os.path.expanduser("~"), "Videos", "AK Upscaled"))),
             }
             if self.vars["look"].get() not in LOOKS:
                 self.vars["look"].set("Natural Pro (saaf, crisp)")
+            for k, d in (("logo_pos", LOGO_POS), ("logo_size", LOGO_SIZE), ("logo_op", LOGO_OP)):
+                if self.vars[k].get() not in d:
+                    self.vars[k].set(list(d)[1 if k != "logo_pos" else 0])
+            if self.vars["logo"].get() and not os.path.isfile(self.vars["logo"].get()):
+                self.vars["logo"].set("")
+            lgf = self.lgf
+            ttk.Label(lgf, text="LOGO", style="H.TLabel").pack(side="left")
+            self.logo_lbl = tk.Label(lgf, text="", bg=CARD, fg=FG, font=("Segoe UI", 9), width=18, anchor="w", padx=6)
+            self.logo_lbl.pack(side="left", padx=(8, 4), fill="y")
+            ttk.Button(lgf, text="Chuno", width=6, command=self.pick_logo).pack(side="left")
+            ttk.Button(lgf, text="X", width=2, command=lambda: self.set_logo("")).pack(side="left", padx=(2, 6))
+            for k, d, w in (("logo_pos", LOGO_POS, 12), ("logo_size", LOGO_SIZE, 13), ("logo_op", LOGO_OP, 11)):
+                ttk.Combobox(lgf, textvariable=self.vars[k], values=list(d), state="readonly", width=w).pack(
+                    side="left", padx=2)
+            self.set_logo(self.vars["logo"].get(), quiet=True)
             if self.vars["source"].get() not in SOURCES:
                 self.vars["source"].set(list(SOURCES)[0])
             if self.vars["size"].get() not in SIZES:
@@ -636,7 +687,31 @@ def gui():
                 ("Video", "*.mp4 *.mov *.mkv *.webm *.avi *.m4v"), ("Sab", "*.*")])
             self.add_files(fs)
 
+        def pick_logo(self):
+            f = filedialog.askopenfilename(title="Logo chuno (PNG transparent best)", filetypes=[
+                ("Image", "*.png *.jpg *.jpeg *.webp *.bmp")])
+            if f:
+                self.set_logo(f)
+
+        def set_logo(self, f, quiet=False):
+            self.vars["logo"].set(f)
+            if f:
+                self.logo_lbl.config(text=os.path.basename(f)[:24], fg=ACC)
+                if not quiet:
+                    self.log("Logo laga diya: " + os.path.basename(f) + "  (har output video pe aayega)")
+            else:
+                self.logo_lbl.config(text="(koi logo nahi)  drag karo", fg="#8a8f98")
+                if not quiet:
+                    self.log("Logo hata diya.")
+            self.save_cfg()
+
         def add_files(self, items):
+            imgs = [i for i in items if str(i).lower().strip('"').endswith(IMG_EXT)]
+            if imgs:
+                self.set_logo(os.path.abspath(str(imgs[-1]).strip('"')))
+                items = [i for i in items if i not in imgs]
+                if not items:
+                    return
             fs = []
             for it in items:
                 it = os.path.abspath(str(it).strip().strip('"'))
@@ -714,6 +789,10 @@ def gui():
             o["hdr10"] = bool(v["hdr10"].get())
             o["source"] = SOURCES[v["source"].get()]
             o["stab"] = bool(v["stab"].get())
+            o["logo"] = v["logo"].get()
+            o["logo_pos"] = LOGO_POS[v["logo_pos"].get()]
+            o["logo_size"] = LOGO_SIZE[v["logo_size"].get()]
+            o["logo_op"] = LOGO_OP[v["logo_op"].get()]
             d = v["device"].get()
             o["device"] = "cpu" if d.startswith("CPU") else ("gpu0" if d == "GPU 0" else ("gpu1" if d == "GPU 1" else "auto"))
             o["device_label"] = d
@@ -902,8 +981,13 @@ def render_preview(f, o, log):
         after = os.path.join(tempfile.gettempdir(), "ak_preview_after.png")
         run([FFMPEG, "-v", "error", "-y", "-i", os.path.join(src, "000001.png"), "-vf",
              f"scale={tw}:{th}:flags=bicubic", before])
-        lf = [f"scale={tw}:{th}:flags=lanczos"] + look_filters(o["look"], o["sharp"], o["grain"], False, still=True)
-        r = run([FFMPEG, "-v", "error", "-y", "-i", os.path.join(out, "000001.png"), "-vf", ",".join(lf), after])
+        lf = ",".join([f"scale={tw}:{th}:flags=lanczos"] + look_filters(o["look"], o["sharp"], o["grain"], False, still=True))
+        lg = logo_filter(o, tw)
+        if lg:
+            r = run([FFMPEG, "-v", "error", "-y", "-i", os.path.join(out, "000001.png"), "-i", o["logo"],
+                     "-filter_complex", f"[0:v]{lf}[b];[1:v]{lg[0]}[l];[b][l]{lg[1]}", after])
+        else:
+            r = run([FFMPEG, "-v", "error", "-y", "-i", os.path.join(out, "000001.png"), "-vf", lf, after])
         if r.returncode != 0:
             raise RuntimeError(r.stderr)
         return before, after
@@ -930,6 +1014,10 @@ def cli(argv):
             o["hdr10"] = True
         if a.startswith("source="):
             o["source"] = a[7:]
+        if a.startswith("logo="):
+            o["logo"] = os.path.abspath(a[5:])
+        if a.startswith("logopos="):
+            o["logo_pos"] = a[8:]
         if a == "nostab":
             o["stab"] = False
         if a.startswith("grain="):

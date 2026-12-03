@@ -27,7 +27,7 @@ def tool(name):
     return shutil.which(name) or name
 
 
-FFMPEG = tool("ffmpeg")
+FFMPEG = os.path.abspath(tool("ffmpeg")) if os.path.exists(tool("ffmpeg")) else tool("ffmpeg")
 FFPROBE = tool("ffprobe")
 ESRGAN = os.environ.get("AK_ESRGAN") or tool("realesrgan-ncnn-vulkan")
 ESRGAN_MODELS = res("esrgan_models")
@@ -148,7 +148,7 @@ class Job:
     """Ek video ka poora kaam. GUI aur --cli dono ise chalate hain."""
 
     def __init__(self, src, outdir, opts, log, progress, stop_flag):
-        self.src, self.outdir, self.o = src, outdir, opts
+        self.src, self.outdir, self.o = os.path.abspath(src), os.path.abspath(outdir), opts
         self.log, self.progress, self.stop = log, progress, stop_flag
         self.proc = None
 

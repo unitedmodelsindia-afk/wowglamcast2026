@@ -7,7 +7,7 @@ import os, sys, json, time, shutil, subprocess, threading, queue, tempfile, math
 from fractions import Fraction
 
 APP = "AK Video Upscaler Pro"
-VER = "1.3"
+VER = "1.4"
 NOWIN = 0x08000000 if os.name == "nt" else 0
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -289,9 +289,11 @@ class Job:
             with open(lst, "w", encoding="utf-8") as f:
                 for s in segs:
                     f.write("file '" + s.replace("\\", "/").replace("'", "'\\''") + "'\n")
-            args = ["-f", "concat", "-safe", "0", "-i", lst, "-i", self.src, "-map", "0:v:0"]
-            if info["audio"]:
-                args += ["-map", "1:a:0?", "-c:a", "aac", "-b:a", "320k"]
+            args = ["-f", "concat", "-safe", "0", "-i", lst, "-i", self.src]
+            if o.get("voice", "orig") != "orig" or o.get("music"):
+                self.log("     Voice: " + {v: k for k, v in VOICES.items()}.get(o.get("voice", "orig"), "")
+                         + ("  + background music" if o.get("music") else ""))
+            args += audio_args(o, info["audio"], info["dur"], 2) + ["-map", "0:v:0"]
             args += ["-c:v", "copy", "-movflags", "+faststart"]
             if o["hdr10"]:
                 args += ["-tag:v", "hvc1"]
@@ -427,6 +429,71 @@ def logo_filter(o, tw):
     return chain, f"overlay={xy[0]}:{xy[1]}:format=auto"
 
 
+VOICES = {
+    "Original (jaisi hai)": "orig",
+    "Voice Clean (noise hatao, saaf)": "clean",
+    "Deep Hero (bhaari mardana)": "deep",
+    "Male se Female": "m2f",
+    "Female se Male": "f2m",
+    "Bachche ki awaaz": "kid",
+    "Radio / Phone call": "radio",
+    "Hall / Stage echo": "hall",
+    "Robot / Villain": "robot",
+    "Mute (sirf music)": "mute",
+}
+MUSIC_VOL = {"Music halka (15%)": 0.15, "Music medium (30%)": 0.3, "Music tez (60%)": 0.6, "Music full (100%)": 1.0}
+AUD_EXT = (".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".wma")
+_NORM = "loudnorm=I=-16:TP=-1.5:LRA=11"
+
+
+def _pitch(k, extra=""):
+    return f"aresample=48000,asetrate={int(48000 * k)},aresample=48000,atempo={1 / k:.5f}" + extra
+
+
+def voice_af(v):
+    return {
+        "orig": "",
+        "clean": "highpass=f=80,lowpass=f=12000,afftdn=nf=-25,"
+                 "acompressor=threshold=-20dB:ratio=3:attack=5:release=120," + _NORM,
+        "deep": _pitch(0.84, ",equalizer=f=110:t=q:w=1:g=4,acompressor=threshold=-18dB:ratio=3," + _NORM),
+        "m2f": _pitch(1.26, ",highpass=f=160,equalizer=f=3000:t=q:w=1:g=2," + _NORM),
+        "f2m": _pitch(0.8, ",equalizer=f=150:t=q:w=1:g=3," + _NORM),
+        "kid": _pitch(1.45, ",highpass=f=200," + _NORM),
+        "radio": "highpass=f=320,lowpass=f=3400,acompressor=threshold=-22dB:ratio=6,volume=2," + _NORM,
+        "hall": "aecho=0.8:0.85:60|130|220:0.35|0.22|0.12," + _NORM,
+        "robot": _pitch(0.9, ",afftfilt=real='hypot(re,im)*sin(0)':imag='hypot(re,im)*cos(0)':win_size=512:overlap=0.75,"
+                 "aecho=0.8:0.6:15:0.4," + _NORM),
+    }.get(v, "")
+
+
+def audio_args(o, has_audio, dur, music_idx):
+    """Inputs 0=video, 1=source. Returns extra input + map/filter + codec args."""
+    v = o.get("voice", "orig")
+    mus = o.get("music") if o.get("music") and os.path.isfile(o.get("music")) else ""
+    voice = has_audio and v != "mute"
+    if not voice and not mus:
+        return ["-an"] if v == "mute" or not has_audio else []
+    a = []
+    if mus:
+        a += ["-stream_loop", "-1", "-i", mus]
+    fc = []
+    if voice:
+        af = voice_af(v)
+        fc.append(f"[1:a:0]aresample=48000{',' + af if af else ''}[vo]")
+    if mus:
+        d = max(0.5, dur)
+        fo = max(0.0, d - 2)
+        vol = o.get("music_vol", 0.3) if voice else 1.0
+        fc.append(f"[{music_idx}:a:0]aresample=48000,atrim=0:{d:.3f},asetpts=N/SR/TB,volume={vol},"
+                  f"afade=t=out:st={fo:.3f}:d={min(2, d):.3f}[mu]")
+    if voice and mus:
+        fc.append("[vo][mu]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[ao]")
+    else:
+        fc.append(f"[{'vo' if voice else 'mu'}]anull[ao]")
+    a += ["-filter_complex", ";".join(fc), "-map", "[ao]", "-c:a", "aac", "-b:a", "320k", "-ar", "48000"]
+    return a
+
+
 def fmt_t(s):
     s = int(max(0, s))
     return f"{s // 60} min {s % 60:02d} sec" if s >= 60 else f"{s} sec"
@@ -436,7 +503,8 @@ def default_opts():
     return {"source": "ai", "stab": True, "short": 1080, "model": "realesrgan-x4plus", "look": "natural", "sharp": 0.3, "grain": 0,
             "deflicker": True, "smooth": False, "hdr10": False, "device": "auto", "device_label": "Auto",
             "crf": 15, "preset": "slow", "batch": 40, "tile": 0,
-            "logo": "", "logo_pos": "TR", "logo_size": 12, "logo_op": 0.85}
+            "logo": "", "logo_pos": "TR", "logo_size": 12, "logo_op": 0.85,
+            "voice": "orig", "music": "", "music_vol": 0.3}
 
 
 # ------------------------------------------------------------------ GUI
@@ -556,11 +624,13 @@ def gui():
                                  font=("Segoe UI", 10), borderwidth=0, highlightthickness=0, activestyle="none")
             self.lb.pack(fill="both", expand=True, pady=8)
             self.lb.bind("<<ListboxSelect>>", lambda e: self.show_info())
-            self.info = ttk.Label(left, text="Video / folder / logo PNG yahan DRAG & DROP karo, ya '+ Video daalo' dabao.", style="M.TLabel")
+            self.info = ttk.Label(left, text="Video / folder / logo PNG / music MP3 yahan DRAG & DROP karo, ya '+ Video daalo' dabao.", style="M.TLabel")
             self.info.pack(fill="x")
 
             self.lgf = lgf = ttk.Frame(left, style="Panel.TFrame")
             lgf.pack(fill="x", pady=(6, 0))
+            self.vcf = ttk.Frame(left, style="Panel.TFrame")
+            self.vcf.pack(fill="x", pady=(6, 0))
 
             pv = ttk.Frame(left, style="Panel.TFrame")
             pv.pack(fill="x", pady=(8, 0))
@@ -588,6 +658,9 @@ def gui():
                 "source": tk.StringVar(value=c.get("source", list(SOURCES)[0])),
                 "stab": tk.BooleanVar(value=c.get("stab", True)),
                 "logo": tk.StringVar(value=c.get("logo", "")),
+                "voice": tk.StringVar(value=c.get("voice", list(VOICES)[0])),
+                "music": tk.StringVar(value=c.get("music", "")),
+                "music_vol": tk.StringVar(value=c.get("music_vol", list(MUSIC_VOL)[1])),
                 "logo_pos": tk.StringVar(value=c.get("logo_pos", list(LOGO_POS)[0])),
                 "logo_size": tk.StringVar(value=c.get("logo_size", list(LOGO_SIZE)[1])),
                 "logo_op": tk.StringVar(value=c.get("logo_op", list(LOGO_OP)[1])),
@@ -602,6 +675,23 @@ def gui():
                     self.vars[k].set(list(d)[1 if k != "logo_pos" else 0])
             if self.vars["logo"].get() and not os.path.isfile(self.vars["logo"].get()):
                 self.vars["logo"].set("")
+            for k, d in (("voice", VOICES), ("music_vol", MUSIC_VOL)):
+                if self.vars[k].get() not in d:
+                    self.vars[k].set(list(d)[0 if k == "voice" else 1])
+            if self.vars["music"].get() and not os.path.isfile(self.vars["music"].get()):
+                self.vars["music"].set("")
+            vcf = self.vcf
+            ttk.Label(vcf, text="VOICE", style="H.TLabel").pack(side="left")
+            ttk.Combobox(vcf, textvariable=self.vars["voice"], values=list(VOICES), state="readonly",
+                         width=26).pack(side="left", padx=(6, 4))
+            ttk.Button(vcf, text="Suno", width=5, command=self.voice_test).pack(side="left")
+            ttk.Button(vcf, text="Music", width=6, command=self.pick_music).pack(side="left", padx=(8, 0))
+            ttk.Button(vcf, text="X", width=2, command=lambda: self.set_music("")).pack(side="left", padx=(2, 4))
+            self.mus_lbl = tk.Label(vcf, text="", bg=CARD, fg=FG, font=("Segoe UI", 9), width=12, anchor="w", padx=4)
+            self.mus_lbl.pack(side="left", fill="y")
+            ttk.Combobox(vcf, textvariable=self.vars["music_vol"], values=list(MUSIC_VOL), state="readonly",
+                         width=16).pack(side="left", padx=(4, 0))
+            self.set_music(self.vars["music"].get(), quiet=True)
             lgf = self.lgf
             ttk.Label(lgf, text="LOGO", style="H.TLabel").pack(side="left")
             self.logo_lbl = tk.Label(lgf, text="", bg=CARD, fg=FG, font=("Segoe UI", 9), width=18, anchor="w", padx=6)
@@ -705,7 +795,52 @@ def gui():
                     self.log("Logo hata diya.")
             self.save_cfg()
 
+        def pick_music(self):
+            f = filedialog.askopenfilename(title="Background music chuno", filetypes=[
+                ("Audio", "*.mp3 *.wav *.m4a *.aac *.flac *.ogg *.wma")])
+            if f:
+                self.set_music(f)
+
+        def set_music(self, f, quiet=False):
+            self.vars["music"].set(f)
+            self.mus_lbl.config(text=os.path.basename(f)[:16] if f else "(no music)", fg=ACC if f else "#8a8f98")
+            if not quiet:
+                self.log(("Music laga: " + os.path.basename(f)) if f else "Music hata diya.")
+            self.save_cfg()
+
+        def voice_test(self):
+            f = self.cur()
+            if not f:
+                messagebox.showinfo("AK", "Pehle ek video chuno (list mein click karo).")
+                return
+            o = self.opts()
+            self.log("Voice test bana raha hoon (10 sec)...")
+
+            def job():
+                try:
+                    info = probe(f)
+                    outp = os.path.join(tempfile.gettempdir(), "ak_voice_test.mp4")
+                    cmd = [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x180:r=10:d=10",
+                           "-t", "10", "-i", f] + audio_args(o, info["audio"], min(10, info["dur"] or 10), 2) + \
+                          ["-map", "0:v", "-c:v", "libx264", "-preset", "ultrafast", "-shortest", outp]
+                    r = run(cmd)
+                    if r.returncode != 0:
+                        raise RuntimeError(r.stderr[-300:])
+                    self.root.after(0, lambda: self.log("Voice test chal raha hai."))
+                    if os.name == "nt":
+                        os.startfile(outp)
+                except Exception as e:
+                    err = str(e)
+                    self.root.after(0, lambda: self.log("Voice test nahi bana: " + err))
+            threading.Thread(target=job, daemon=True).start()
+
         def add_files(self, items):
+            auds = [i for i in items if str(i).lower().strip('"').endswith(AUD_EXT)]
+            if auds:
+                self.set_music(os.path.abspath(str(auds[-1]).strip('"')))
+                items = [i for i in items if i not in auds]
+                if not items:
+                    return
             imgs = [i for i in items if str(i).lower().strip('"').endswith(IMG_EXT)]
             if imgs:
                 self.set_logo(os.path.abspath(str(imgs[-1]).strip('"')))
@@ -790,6 +925,9 @@ def gui():
             o["source"] = SOURCES[v["source"].get()]
             o["stab"] = bool(v["stab"].get())
             o["logo"] = v["logo"].get()
+            o["voice"] = VOICES[v["voice"].get()]
+            o["music"] = v["music"].get()
+            o["music_vol"] = MUSIC_VOL[v["music_vol"].get()]
             o["logo_pos"] = LOGO_POS[v["logo_pos"].get()]
             o["logo_size"] = LOGO_SIZE[v["logo_size"].get()]
             o["logo_op"] = LOGO_OP[v["logo_op"].get()]
@@ -1014,6 +1152,10 @@ def cli(argv):
             o["hdr10"] = True
         if a.startswith("source="):
             o["source"] = a[7:]
+        if a.startswith("voice="):
+            o["voice"] = a[6:]
+        if a.startswith("music="):
+            o["music"] = os.path.abspath(a[6:])
         if a.startswith("logo="):
             o["logo"] = os.path.abspath(a[5:])
         if a.startswith("logopos="):

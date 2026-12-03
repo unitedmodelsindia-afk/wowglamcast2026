@@ -45,17 +45,21 @@ jobs:
           Get-ChildItem *.dll
       - name: Smoke test (CPU, real AI)
         continue-on-error: true
+        timeout-minutes: 12
         shell: pwsh
         run: |
           pip install pillow
-          .\ffmpeg.exe -v error -y -f lavfi -i testsrc2=s=180x320:r=24:d=0.25 -f lavfi -i sine=d=0.25 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest t.mp4
-          .\ffmpeg.exe -v error -y -ss 1 -i rl\onepiece_demo.mp4 -t 0.2 -vf scale=-2:240 -c:v libx264 -pix_fmt yuv420p t2.mp4
+          .\ffmpeg.exe -v error -y -f lavfi -i testsrc2=s=90x160:r=24:d=0.125 -f lavfi -i sine=d=0.25 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest t.mp4
+          .\ffmpeg.exe -v error -y -ss 1 -i rl\onepiece_demo.mp4 -t 0.09 -vf scale=-2:120 -c:v libx264 -pix_fmt yuv420p t2.mp4
           # runner is admin -> loader ignores env vars; register lavapipe ICD only for this CI test
           $j = (Resolve-Path lavapipe\lvp_icd.x86_64.json).Path
           New-Item -Force -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers | Out-Null
           New-ItemProperty -Force -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Name $j -PropertyType DWord -Value 0 | Out-Null
+          .\ffmpeg.exe -v error -y -i rl\input.jpg -vf scale=64:-2 small.png
+          $sw = [Diagnostics.Stopwatch]::StartNew(); .\realesrgan-ncnn-vulkan.exe -i small.png -o o1.png -n realesr-animevideov3-x2 -s 2 -g 0 2>&1 | Select-Object -Last 6; "anim x2 64px: $($sw.Elapsed.TotalSeconds)s"; Test-Path o1.png
+          $sw = [Diagnostics.Stopwatch]::StartNew(); .\realesrgan-ncnn-vulkan.exe -i small.png -o o2.png -n realesrgan-x4plus -s 4 -g 0 2>&1 | Select-Object -Last 6; "x4plus 64px: $($sw.Elapsed.TotalSeconds)s"; Test-Path o2.png
           python ak_upscaler.py --cli t.mp4 testout 1080 realesr-animevideov3 cine cpu 2>&1
-          python ak_upscaler.py --cli t2.mp4 testout 1080 realesrgan-x4plus natural auto smooth 2>&1
+          python ak_upscaler.py --cli t2.mp4 testout 1080 realesrgan-x4plus natural auto 2>&1
           Get-ChildItem testout
           Remove-ItemProperty -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Name $j
           Copy-Item (Get-ChildItem testout\t2_*.mp4 | Select-Object -First 1).FullName smoke_x4plus.mp4

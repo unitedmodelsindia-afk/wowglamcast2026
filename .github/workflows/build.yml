@@ -1,0 +1,81 @@
+name: build-upscaler-pro
+on:
+  push:
+    branches: [upscaler-pro-app]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Tools
+        shell: pwsh
+        run: |
+          curl.exe -L --fail --retry 5 -o ff.zip https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+          Expand-Archive ff.zip ff
+          $d = Get-ChildItem ff -Directory | Select-Object -First 1
+          Copy-Item "$($d.FullName)\bin\ffmpeg.exe" .
+          Copy-Item "$($d.FullName)\bin\ffprobe.exe" .
+          .\ffmpeg.exe -hide_banner -filters | Select-String "zscale|deflicker"
+          curl.exe -L --fail --retry 5 -o rl.zip https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip
+          Expand-Archive rl.zip rl
+          Get-ChildItem -Recurse rl | Select-Object FullName
+          $r = (Get-ChildItem -Recurse rl -Filter realesrgan-ncnn-vulkan.exe | Select-Object -First 1).DirectoryName
+          Copy-Item "$r\realesrgan-ncnn-vulkan.exe" .
+          Copy-Item "$r\*.dll" .
+          New-Item -ItemType Directory esrgan_models | Out-Null
+          Copy-Item "$r\models\*" esrgan_models\
+          curl.exe -L --fail --retry 5 -o rife.zip https://github.com/nihui/rife-ncnn-vulkan/releases/download/20221029/rife-ncnn-vulkan-20221029-windows.zip
+          Expand-Archive rife.zip rife
+          $f = (Get-ChildItem -Recurse rife -Filter rife-ncnn-vulkan.exe | Select-Object -First 1).DirectoryName
+          Copy-Item "$f\rife-ncnn-vulkan.exe" .
+          Copy-Item -Recurse "$f\rife-v4.6" rife-v4.6
+          Get-ChildItem rife-v4.6
+          Get-ChildItem *.dll
+      - name: Smoke test (CPU, real AI)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          pip install pillow
+          .\ffmpeg.exe -v error -y -f lavfi -i testsrc2=s=180x320:r=24:d=0.25 -f lavfi -i sine=d=0.25 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest t.mp4
+          .\realesrgan-ncnn-vulkan.exe -h 2>&1 | Select-Object -First 5
+          python ak_upscaler.py --cli t.mp4 testout 1080 realesr-animevideov3 cine cpu 2>&1
+          python ak_upscaler.py --cli t.mp4 testout 1080 realesrgan-x4plus natural auto smooth 2>&1
+          Get-ChildItem testout
+      - name: Build exe
+        shell: pwsh
+        run: |
+          pip install pyinstaller==6.11.1 pillow
+          $dlls = (Get-ChildItem *.dll | ForEach-Object { "--add-binary"; "$($_.Name);." })
+          pyinstaller --noconfirm --onefile --windowed --name AK_Video_Upscaler_Pro --icon app.ico `
+            --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." `
+            --add-binary "realesrgan-ncnn-vulkan.exe;." --add-binary "rife-ncnn-vulkan.exe;." @dlls `
+            --add-data "esrgan_models;esrgan_models" --add-data "rife-v4.6;rife-v4.6" --add-data "app.ico;." `
+            ak_upscaler.py
+          Get-Item dist\AK_Video_Upscaler_Pro.exe | Select-Object Length
+      - name: GUI screenshot
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\AK_Video_Upscaler_Pro.exe -PassThru
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("gui.png")
+          Stop-Process -Id $p.Id -Force
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete upscaler-pro-v1 --yes --cleanup-tag 2>$null
+          $assets = @("dist\AK_Video_Upscaler_Pro.exe")
+          if (Test-Path gui.png) { $assets += "gui.png" }
+          gh release create upscaler-pro-v1 @assets --target upscaler-pro-app --title "AK Video Upscaler Pro v1.0" --notes "Windows exe"

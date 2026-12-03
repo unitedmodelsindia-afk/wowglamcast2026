@@ -1,0 +1,833 @@
+# -*- coding: utf-8 -*-
+"""AK Video Upscaler Pro - AK MEDIA
+AI video ko frame-by-frame (har ek image) Real-ESRGAN se upscale karta hai:
+720p -> Full HD 1080p / 2K / Ultra HD 4K. Camera jaisa look, HDR look, HDR10 export.
+Audio, timing aur lip-sync same rehte hain. Windows exe, sab kuch andar hi hai."""
+import os, sys, json, time, shutil, subprocess, threading, queue, tempfile, math, glob, traceback
+from fractions import Fraction
+
+APP = "AK Video Upscaler Pro"
+VER = "1.0"
+NOWIN = 0x08000000 if os.name == "nt" else 0
+EXE = ".exe" if os.name == "nt" else ""
+
+
+def res(*parts):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, *parts)
+
+
+def tool(name):
+    p = res(name + EXE)
+    if os.path.exists(p):
+        return p
+    p2 = res("bin", name + EXE)
+    if os.path.exists(p2):
+        return p2
+    return shutil.which(name) or name
+
+
+FFMPEG = tool("ffmpeg")
+FFPROBE = tool("ffprobe")
+ESRGAN = os.environ.get("AK_ESRGAN") or tool("realesrgan-ncnn-vulkan")
+ESRGAN_MODELS = res("esrgan_models")
+RIFE = os.environ.get("AK_RIFE") or tool("rife-ncnn-vulkan")
+RIFE_MODEL = res("rife-v4.6")
+CFG = os.path.join(os.path.expanduser("~"), ".ak_upscaler_pro.json")
+
+SIZES = {  # label -> short side
+    "Full HD 1080p": 1080,
+    "2K QHD 1440p": 1440,
+    "Ultra HD 4K 2160p": 2160,
+}
+MODELS = {
+    "Best - Asli camera detail (Real-ESRGAN x4plus)": "realesrgan-x4plus",
+    "Fast - Video model (AnimeVideo v3)": "realesr-animevideov3",
+}
+LOOKS = {
+    "Original rang (sirf upscale)": "orig",
+    "Natural Pro (saaf, crisp)": "natural",
+    "Cinematic Camera (film look)": "cine",
+    "HDR Look (gehra contrast, chamakdaar)": "hdr",
+}
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, creationflags=NOWIN,
+                          encoding="utf-8", errors="replace", **kw)
+
+
+def probe(path):
+    r = run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames:stream_tags=rotate:"
+             "stream_side_data=rotation:format=duration", "-of", "json", path])
+    d = json.loads(r.stdout or "{}")
+    s = (d.get("streams") or [{}])[0]
+    w, h = int(s.get("width", 0) or 0), int(s.get("height", 0) or 0)
+    rot = str((s.get("tags") or {}).get("rotate", "0"))
+    for sd in s.get("side_data_list") or []:
+        if "rotation" in sd:
+            rot = str(abs(int(sd["rotation"])))
+    if rot in ("90", "270"):
+        w, h = h, w
+    fps = Fraction(0)
+    for k in ("avg_frame_rate", "r_frame_rate"):
+        try:
+            f = Fraction(s.get(k, "0/0"))
+            if 1 <= f <= 240:
+                fps = f
+                break
+        except Exception:
+            pass
+    if not fps:
+        fps = Fraction(24)
+    dur = float((d.get("format") or {}).get("duration", 0) or 0)
+    a = run([FFPROBE, "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+             "-of", "csv=p=0", path])
+    return {"w": w, "h": h, "fps": fps, "dur": dur, "audio": bool(a.stdout.strip()),
+            "frames": int(round(dur * float(fps))) if dur else 0}
+
+
+def target_size(w, h, short):
+    """Same aspect ratio, short side = target. Even numbers."""
+    if w <= h:
+        tw = short
+        th = int(round(h * short / w / 2.0)) * 2
+    else:
+        th = short
+        tw = int(round(w * short / h / 2.0)) * 2
+    return tw, th
+
+
+def look_filters(look, sharp, grain, deflicker, still=False):
+    f = []
+    if deflicker and not still:
+        f.append("deflicker=mode=pm:size=5")
+    if look == "natural":
+        f += ["eq=contrast=1.04:saturation=1.06:gamma=1.01"]
+    elif look == "cine":
+        f += ["curves=master='0/0.02 0.25/0.21 0.5/0.5 0.75/0.79 1/0.97'",
+              "colorbalance=rs=-0.03:gs=-0.005:bs=0.04:rh=0.04:gh=0.01:bh=-0.035",
+              "eq=saturation=1.04", "vignette=angle=PI/5.5"]
+    elif look == "hdr":
+        f += ["unsharp=13:13:0.5:5:5:0", "curves=master='0/0 0.2/0.17 0.5/0.52 0.8/0.84 1/1'",
+              "eq=saturation=1.16:contrast=1.03"]
+    if sharp > 0:
+        f.append(f"unsharp=5:5:{sharp:.2f}:3:3:0")
+    if grain > 0:
+        f.append(f"noise=alls={int(grain)}:allf=t" if not still else f"noise=alls={int(grain)}")
+    return f
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Job:
+    """Ek video ka poora kaam. GUI aur --cli dono ise chalate hain."""
+
+    def __init__(self, src, outdir, opts, log, progress, stop_flag):
+        self.src, self.outdir, self.o = src, outdir, opts
+        self.log, self.progress, self.stop = log, progress, stop_flag
+        self.proc = None
+
+    def check(self):
+        if self.stop():
+            if self.proc and self.proc.poll() is None:
+                try:
+                    self.proc.kill()
+                except Exception:
+                    pass
+            raise Cancelled()
+
+    def ff(self, args, what):
+        self.check()
+        r = run([FFMPEG, "-hide_banner", "-y", "-v", "error"] + args)
+        if r.returncode != 0:
+            raise RuntimeError(f"{what} fail hua:\n{r.stderr[-1500:]}")
+
+    def watch(self, cmd, outdir, total, base_done, all_total, stage):
+        """Run ncnn tool, count files for progress."""
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     creationflags=NOWIN, text=True, encoding="utf-8", errors="replace")
+        lines = []
+
+        def reader():
+            for ln in self.proc.stdout:
+                lines.append(ln.rstrip())
+                del lines[:-40]
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        while self.proc.poll() is None:
+            time.sleep(0.4)
+            self.check()
+            n = len(os.listdir(outdir)) if os.path.isdir(outdir) else 0
+            self.progress(base_done + min(n, total), all_total, stage)
+        t.join(timeout=2)
+        n = len(os.listdir(outdir)) if os.path.isdir(outdir) else 0
+        return self.proc.returncode, n, "\n".join(lines)
+
+    def run(self):
+        o = self.o
+        info = probe(self.src)
+        if not info["w"]:
+            raise RuntimeError("Video padh nahi paya (kharab ya unsupported file).")
+        tw, th = target_size(info["w"], info["h"], o["short"])
+        name = os.path.splitext(os.path.basename(self.src))[0]
+        tag = {1080: "FullHD_1080p", 1440: "2K_1440p", 2160: "4K_UHD"}[o["short"]]
+        if o["hdr10"]:
+            tag += "_HDR10"
+        out = os.path.join(self.outdir, f"{name}_AK_{tag}.mp4")
+        k = 2
+        while os.path.exists(out):
+            out = os.path.join(self.outdir, f"{name}_AK_{tag}_{k}.mp4")
+            k += 1
+        self.log(f"Video: {info['w']}x{info['h']}, {float(info['fps']):.3f} fps, {info['dur']:.2f} sec "
+                 f"=> output {tw}x{th}")
+
+        work = tempfile.mkdtemp(prefix="ak_upx_", dir=o.get("tmp") or None)
+        try:
+            fr = os.path.join(work, "src")
+            os.makedirs(fr)
+            self.log("1/4  Video ko images (frames) mein tod raha hoon...")
+            self.progress(0, 1, "Frames nikal raha hoon")
+            self.ff(["-i", self.src, "-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "rgb24",
+                     os.path.join(fr, "%06d.png")], "Frame extract")
+            frames = sorted(os.listdir(fr))
+            fps = info["fps"]
+            self.log(f"     {len(frames)} frames mile ({float(fps):.3f} per second).")
+
+            if o["smooth"]:
+                self.log("     Smooth Motion: RIFE se beech ke frames bana raha hoon (2x FPS)...")
+                fr2 = os.path.join(work, "src2")
+                os.makedirs(fr2)
+                code, n, txt = self.watch([RIFE, "-i", fr, "-o", fr2, "-m", RIFE_MODEL,
+                                           "-n", str(len(frames) * 2)] + self.gpu_args("rife"),
+                                          fr2, len(frames) * 2, 0, len(frames) * 2, "Smooth motion")
+                if code != 0 or n < len(frames) * 2 - 2:
+                    self.log("     Smooth Motion nahi chala, normal FPS pe jaari hai.\n     " + txt[-300:])
+                    shutil.rmtree(fr2, ignore_errors=True)
+                else:
+                    shutil.rmtree(fr, ignore_errors=True)
+                    fr = fr2
+                    frames = sorted(os.listdir(fr))
+                    fps = fps * 2
+                    self.log(f"     Ab {len(frames)} frames, {float(fps):.2f} fps.")
+
+            model = o["model"]
+            short_src = min(info["w"], info["h"])
+            if model == "realesrgan-x4plus":
+                scale = 4
+            else:
+                scale = 2 if short_src * 2 >= o["short"] else (3 if short_src * 3 >= o["short"] else 4)
+                model = f"realesr-animevideov3-x{scale}"
+            self.log(f"2/4  AI upscale har frame pe: model {model}, {scale}x  ({o['device_label']})")
+
+            # batches => disk kam bharega
+            B = o.get("batch", 40)
+            total = len(frames)
+            segs = []
+            done = 0
+            vf = self.final_filter(tw, th)
+            t0 = time.time()
+            for bi in range(0, total, B):
+                self.check()
+                chunk = frames[bi:bi + B]
+                bin_ = os.path.join(work, "bin")
+                bout = os.path.join(work, "bout")
+                shutil.rmtree(bin_, ignore_errors=True)
+                shutil.rmtree(bout, ignore_errors=True)
+                os.makedirs(bin_)
+                os.makedirs(bout)
+                for j, fn in enumerate(chunk):
+                    os.replace(os.path.join(fr, fn), os.path.join(bin_, f"{j + 1:06d}.png"))
+                code, n, txt = self.upscale_dir(bin_, bout, model, scale, len(chunk), done, total)
+                if n < len(chunk):
+                    raise RuntimeError("AI upscale fail hua. Graphics driver update karke dobara try karo, "
+                                       "ya Device mein 'CPU' chuno.\n" + txt[-800:])
+                el = time.time() - t0
+                done += len(chunk)
+                per = el / done
+                self.log(f"     Frames {done}/{total} ho gaye  |  {per:.1f} sec/frame  |  "
+                         f"baaki ~{fmt_t(per * (total - done))}")
+                self.progress(done, total, "AI upscale + encode")
+                seg = os.path.join(work, f"seg{len(segs):04d}.mp4")
+                self.encode_seg(bout, fps, vf, seg)
+                segs.append(seg)
+                shutil.rmtree(bin_, ignore_errors=True)
+                shutil.rmtree(bout, ignore_errors=True)
+
+            self.log("3/4  Saare parts jod raha hoon + original audio laga raha hoon...")
+            lst = os.path.join(work, "list.txt")
+            with open(lst, "w", encoding="utf-8") as f:
+                for s in segs:
+                    f.write("file '" + s.replace("\\", "/").replace("'", "'\\''") + "'\n")
+            args = ["-f", "concat", "-safe", "0", "-i", lst, "-i", self.src, "-map", "0:v:0"]
+            if info["audio"]:
+                args += ["-map", "1:a:0?", "-c:a", "aac", "-b:a", "320k"]
+            args += ["-c:v", "copy", "-movflags", "+faststart"]
+            if o["hdr10"]:
+                args += ["-tag:v", "hvc1"]
+            args += [out]
+            self.ff(args, "Final join")
+            oi = probe(out)
+            self.log(f"4/4  Ho gaya!  {oi['w']}x{oi['h']}, {oi['dur']:.2f} sec  ->  {out}")
+            return out
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def gpu_args(self, kind):
+        d = self.o.get("device", "auto")
+        if d == "cpu":
+            return ["-g", "-1"]
+        if d.startswith("gpu"):
+            return ["-g", d[3:]]
+        return []
+
+    def upscale_dir(self, bin_, bout, model, scale, n, done, total):
+        base = [ESRGAN, "-i", bin_, "-o", bout, "-n", model, "-s", str(scale), "-f", "png",
+                "-m", ESRGAN_MODELS]
+        if self.o.get("tile"):
+            base += ["-t", str(self.o["tile"])]
+        cmd = base + self.gpu_args("esrgan")
+        code, got, txt = self.watch(cmd, bout, n, done, total, "AI upscale")
+        if got < n and self.o.get("device", "auto") == "auto" and not getattr(self, "_fell_back", False):
+            self.log("     GPU se nahi hua, ab CPU pe try kar raha hoon (dheema hoga)...\n     " + txt[-300:])
+            self._fell_back = True
+            self.o["device"] = "cpu"
+            shutil.rmtree(bout, ignore_errors=True)
+            os.makedirs(bout)
+            code, got, txt = self.watch(base + ["-g", "-1"], bout, n, done, total, "AI upscale (CPU)")
+        return code, got, txt
+
+    def final_filter(self, tw, th):
+        o = self.o
+        f = [f"scale={tw}:{th}:flags=lanczos+accurate_rnd+full_chroma_int"]
+        f += look_filters(o["look"], o["sharp"], o["grain"], o["deflicker"])
+        if o["hdr10"]:
+            f += ["scale=out_color_matrix=bt709:out_range=tv", "format=yuv444p",
+                  "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+                  "zscale=t=linear:npl=203", "format=gbrpf32le", "zscale=p=bt2020",
+                  "zscale=t=smpte2084:m=bt2020nc:r=tv", "format=yuv420p10le"]
+        else:
+            f += ["scale=out_color_matrix=bt709:out_range=tv", "format=yuv420p"]
+        return ",".join(f)
+
+    def encode_seg(self, bout, fps, vf, seg):
+        o = self.o
+        args = ["-framerate", f"{fps.numerator}/{fps.denominator}", "-i", os.path.join(bout, "%06d.png"),
+                "-vf", vf, "-r", f"{fps.numerator}/{fps.denominator}"]
+        if o["hdr10"]:
+            args += ["-c:v", "libx265", "-preset", "medium", "-crf", str(o["crf"] + 2),
+                     "-x265-params", "log-level=error:hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:"
+                     "transfer=smpte2084:colormatrix=bt2020nc:range=limited:"
+                     "master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):"
+                     "max-cll=1000,400",
+                     "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc"]
+        else:
+            args += ["-c:v", "libx264", "-preset", o["preset"], "-crf", str(o["crf"]), "-profile:v", "high",
+                     "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
+                     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
+        args += ["-an", seg]
+        self.ff(args, "Encode")
+
+
+def fmt_t(s):
+    s = int(max(0, s))
+    return f"{s // 60} min {s % 60:02d} sec" if s >= 60 else f"{s} sec"
+
+
+def default_opts():
+    return {"short": 1080, "model": "realesrgan-x4plus", "look": "natural", "sharp": 0.3, "grain": 0,
+            "deflicker": True, "smooth": False, "hdr10": False, "device": "auto", "device_label": "Auto",
+            "crf": 15, "preset": "slow", "batch": 40, "tile": 0}
+
+
+# ------------------------------------------------------------------ GUI
+def gui():
+    import tkinter as tk
+    from tkinter import ttk, filedialog, messagebox
+    try:
+        from PIL import Image, ImageTk
+    except Exception:
+        Image = ImageTk = None
+
+    BG, PANEL, CARD, FG, MUTED, ACC, ACC2 = "#0f1117", "#171a23", "#1f2330", "#eef1f7", "#8b93a7", "#f5b400", "#ff6b3d"
+
+    class App:
+        def __init__(self, root):
+            self.root = root
+            root.title(f"{APP}  v{VER}  -  AK MEDIA")
+            root.geometry("1120x760")
+            root.minsize(980, 680)
+            root.configure(bg=BG)
+            try:
+                root.iconbitmap(res("app.ico"))
+            except Exception:
+                pass
+            self.files = []
+            self.q = queue.Queue()
+            self.busy = False
+            self.stopping = False
+            self.cfg = self.load_cfg()
+            self.style()
+            self.build()
+            root.after(120, self.poll)
+
+        def load_cfg(self):
+            try:
+                with open(CFG, encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                return {}
+
+        def save_cfg(self):
+            try:
+                with open(CFG, "w", encoding="utf-8") as f:
+                    json.dump({k: v.get() for k, v in self.vars.items()}, f)
+            except Exception:
+                pass
+
+        def style(self):
+            st = ttk.Style()
+            try:
+                st.theme_use("clam")
+            except Exception:
+                pass
+            st.configure(".", background=BG, foreground=FG, fieldbackground=CARD, font=("Segoe UI", 10))
+            st.configure("TFrame", background=BG)
+            st.configure("Panel.TFrame", background=PANEL)
+            st.configure("TLabel", background=BG, foreground=FG)
+            st.configure("P.TLabel", background=PANEL, foreground=FG)
+            st.configure("M.TLabel", background=PANEL, foreground=MUTED, font=("Segoe UI", 9))
+            st.configure("H.TLabel", background=PANEL, foreground=ACC, font=("Segoe UI", 10, "bold"))
+            st.configure("TCheckbutton", background=PANEL, foreground=FG)
+            st.map("TCheckbutton", background=[("active", PANEL)])
+            st.configure("TRadiobutton", background=PANEL, foreground=FG)
+            st.map("TRadiobutton", background=[("active", PANEL)])
+            st.configure("TCombobox", fieldbackground=CARD, background=CARD, foreground=FG, arrowcolor=ACC)
+            st.map("TCombobox", fieldbackground=[("readonly", CARD)], foreground=[("readonly", FG)])
+            self.root.option_add("*TCombobox*Listbox.background", CARD)
+            self.root.option_add("*TCombobox*Listbox.foreground", FG)
+            self.root.option_add("*TCombobox*Listbox.selectBackground", ACC)
+            st.configure("TButton", background=CARD, foreground=FG, borderwidth=0, padding=(10, 6))
+            st.map("TButton", background=[("active", "#2a3042")])
+            st.configure("Go.TButton", background=ACC, foreground="#111", font=("Segoe UI", 12, "bold"), padding=(18, 10))
+            st.map("Go.TButton", background=[("active", "#ffc933"), ("disabled", "#555")])
+            st.configure("Stop.TButton", background=ACC2, foreground="#111", font=("Segoe UI", 11, "bold"), padding=(14, 10))
+            st.configure("Horizontal.TProgressbar", troughcolor=CARD, background=ACC, bordercolor=CARD,
+                         lightcolor=ACC, darkcolor=ACC, thickness=14)
+            st.configure("Horizontal.TScale", background=PANEL, troughcolor=CARD)
+
+        def build(self):
+            hdr = tk.Frame(self.root, bg=BG)
+            hdr.pack(fill="x", padx=16, pady=(12, 4))
+            tk.Label(hdr, text="AK", bg=ACC, fg="#111", font=("Segoe UI Black", 16), padx=8).pack(side="left")
+            tk.Label(hdr, text="  Video Upscaler Pro", bg=BG, fg=FG, font=("Segoe UI Semibold", 18)).pack(side="left")
+            tk.Label(hdr, text="   har frame AI se  |  720p  ->  Full HD / 2K / 4K", bg=BG, fg=MUTED,
+                     font=("Segoe UI", 10)).pack(side="left", pady=(6, 0))
+            tk.Label(hdr, text="AK MEDIA", bg=BG, fg=ACC, font=("Segoe UI", 10, "bold")).pack(side="right")
+
+            body = tk.Frame(self.root, bg=BG)
+            body.pack(fill="both", expand=True, padx=16, pady=8)
+
+            # left: files
+            left = ttk.Frame(body, style="Panel.TFrame", padding=12)
+            left.pack(side="left", fill="both", expand=True)
+            row = ttk.Frame(left, style="Panel.TFrame")
+            row.pack(fill="x")
+            ttk.Label(row, text="VIDEOS", style="H.TLabel").pack(side="left")
+            ttk.Button(row, text="Sab hatao", command=self.clear).pack(side="right")
+            ttk.Button(row, text="Hatao", command=self.remove).pack(side="right", padx=6)
+            ttk.Button(row, text="+ Video daalo", command=self.add).pack(side="right")
+            self.lb = tk.Listbox(left, bg=CARD, fg=FG, selectbackground=ACC, selectforeground="#111",
+                                 font=("Segoe UI", 10), borderwidth=0, highlightthickness=0, activestyle="none")
+            self.lb.pack(fill="both", expand=True, pady=8)
+            self.lb.bind("<<ListboxSelect>>", lambda e: self.show_info())
+            self.info = ttk.Label(left, text="Ek ya zyada video daalo (MP4, MOV, MKV, WEBM).", style="M.TLabel")
+            self.info.pack(fill="x")
+
+            pv = ttk.Frame(left, style="Panel.TFrame")
+            pv.pack(fill="x", pady=(8, 0))
+            ttk.Button(pv, text="Preview: Pehle / Baad (1 frame)", command=self.preview).pack(side="left")
+            ttk.Label(pv, text="  settings check karne ke liye, poora video chalane se pehle", style="M.TLabel").pack(side="left")
+
+            ttk.Label(left, text="LOG", style="H.TLabel").pack(anchor="w", pady=(10, 2))
+            self.logt = tk.Text(left, height=10, bg="#0b0d12", fg="#c9d1e3", font=("Consolas", 9),
+                                borderwidth=0, highlightthickness=0, wrap="word")
+            self.logt.pack(fill="both", expand=False)
+
+            # right: settings
+            right = ttk.Frame(body, style="Panel.TFrame", padding=14)
+            right.pack(side="right", fill="y", padx=(12, 0))
+            c = self.cfg
+            self.vars = {
+                "size": tk.StringVar(value=c.get("size", "Full HD 1080p")),
+                "model": tk.StringVar(value=c.get("model", list(MODELS)[0])),
+                "look": tk.StringVar(value=c.get("look", "Natural Pro (saaf, crisp)")),
+                "sharp": tk.DoubleVar(value=c.get("sharp", 0.3)),
+                "grain": tk.IntVar(value=c.get("grain", 0)),
+                "deflicker": tk.BooleanVar(value=c.get("deflicker", True)),
+                "smooth": tk.BooleanVar(value=c.get("smooth", False)),
+                "hdr10": tk.BooleanVar(value=c.get("hdr10", False)),
+                "device": tk.StringVar(value=c.get("device", "Auto (GPU, warna CPU)")),
+                "quality": tk.StringVar(value=c.get("quality", "Ultra (best)")),
+                "out": tk.StringVar(value=c.get("out", os.path.join(os.path.expanduser("~"), "Videos", "AK Upscaled"))),
+            }
+            if self.vars["look"].get() not in LOOKS:
+                self.vars["look"].set("Natural Pro (saaf, crisp)")
+            if self.vars["size"].get() not in SIZES:
+                self.vars["size"].set("Full HD 1080p")
+            if self.vars["model"].get() not in MODELS:
+                self.vars["model"].set(list(MODELS)[0])
+
+            def sec(t):
+                ttk.Label(right, text=t, style="H.TLabel").pack(anchor="w", pady=(8, 3))
+
+            def combo(var, vals, w=40):
+                cb = ttk.Combobox(right, textvariable=var, values=vals, state="readonly", width=w)
+                cb.pack(anchor="w", fill="x")
+                return cb
+
+            sec("OUTPUT SIZE")
+            combo(self.vars["size"], list(SIZES))
+            sec("AI MODEL")
+            combo(self.vars["model"], list(MODELS))
+            sec("LOOK  (professional camera shot)")
+            combo(self.vars["look"], list(LOOKS))
+
+            sec("SHARPNESS")
+            sh = ttk.Frame(right, style="Panel.TFrame")
+            sh.pack(fill="x")
+            self.sh_lbl = ttk.Label(sh, text="", style="P.TLabel", width=5)
+            ttk.Scale(sh, from_=0, to=1.0, variable=self.vars["sharp"],
+                      command=lambda e: self.sh_lbl.config(text=f"{self.vars['sharp'].get():.2f}")).pack(side="left", fill="x", expand=True)
+            self.sh_lbl.pack(side="left")
+            self.sh_lbl.config(text=f"{self.vars['sharp'].get():.2f}")
+            sec("FILM GRAIN  (AI plastic skin hatane ke liye)")
+            gr = ttk.Frame(right, style="Panel.TFrame")
+            gr.pack(fill="x")
+            self.gr_lbl = ttk.Label(gr, text="", style="P.TLabel", width=5)
+            ttk.Scale(gr, from_=0, to=12, variable=self.vars["grain"],
+                      command=lambda e: (self.vars["grain"].set(int(float(e))), self.gr_lbl.config(text=str(self.vars['grain'].get())))).pack(side="left", fill="x", expand=True)
+            self.gr_lbl.pack(side="left")
+            self.gr_lbl.config(text=str(self.vars["grain"].get()))
+
+            sec("EXTRA")
+            ttk.Checkbutton(right, text="Deflicker (roshni ki jhilmil hatao)", variable=self.vars["deflicker"]).pack(anchor="w")
+            ttk.Checkbutton(right, text="Smooth Motion - 2x FPS (24 -> 48, RIFE AI)", variable=self.vars["smooth"]).pack(anchor="w")
+            ttk.Checkbutton(right, text="Asli HDR10 file (HDR TV / YouTube HDR ke liye)", variable=self.vars["hdr10"]).pack(anchor="w")
+            ttk.Label(right, text="HDR10 normal phone/laptop pe feeka dikh sakta hai.\nWahan 'HDR Look' wala Look use karo.",
+                      style="M.TLabel").pack(anchor="w")
+
+            sec("QUALITY / DEVICE")
+            combo(self.vars["quality"], ["Ultra (best)", "High", "Fast encode"])
+            combo(self.vars["device"], ["Auto (GPU, warna CPU)", "GPU 0", "GPU 1", "CPU (bahut dheema)"])
+
+            sec("SAVE FOLDER")
+            of = ttk.Frame(right, style="Panel.TFrame")
+            of.pack(fill="x")
+            ttk.Entry(of, textvariable=self.vars["out"], width=30).pack(side="left", fill="x", expand=True)
+            ttk.Button(of, text="...", width=3, command=self.pick_out).pack(side="left", padx=(4, 0))
+            ttk.Button(right, text="Folder kholo", command=self.open_out).pack(anchor="w", pady=(4, 0))
+
+            # bottom
+            bot = tk.Frame(self.root, bg=BG)
+            bot.pack(fill="x", padx=16, pady=(0, 14))
+            self.go = ttk.Button(bot, text="UPSCALE SHURU KARO", style="Go.TButton", command=self.start)
+            self.go.pack(side="right")
+            self.stopb = ttk.Button(bot, text="Roko", style="Stop.TButton", command=self.stop)
+            self.st_lbl = tk.Label(bot, text="Tayyar", bg=BG, fg=MUTED, font=("Segoe UI", 10), anchor="w")
+            self.st_lbl.pack(fill="x")
+            self.pb = ttk.Progressbar(bot, maximum=1000)
+            self.pb.pack(fill="x", pady=(4, 0), padx=(0, 16))
+            self.log(f"{APP} v{VER} tayyar. Video daalo, settings chuno, 'UPSCALE SHURU KARO' dabao.")
+            self.log("Tip: pehle 'Preview' se 1 frame dekh lo. GPU (Nvidia/AMD/Intel) ho to bahut tez chalta hai.")
+
+        # ---- helpers
+        def log(self, t):
+            self.logt.insert("end", t + "\n")
+            self.logt.see("end")
+
+        def add(self):
+            fs = filedialog.askopenfilenames(title="Video chuno", filetypes=[
+                ("Video", "*.mp4 *.mov *.mkv *.webm *.avi *.m4v"), ("Sab", "*.*")])
+            for f in fs:
+                if f not in self.files:
+                    self.files.append(f)
+                    self.lb.insert("end", "  " + os.path.basename(f))
+            if fs:
+                self.lb.selection_clear(0, "end")
+                self.lb.selection_set("end")
+                self.show_info()
+
+        def remove(self):
+            for i in reversed(self.lb.curselection()):
+                self.lb.delete(i)
+                del self.files[i]
+
+        def clear(self):
+            self.lb.delete(0, "end")
+            self.files = []
+            self.info.config(text="")
+
+        def cur(self):
+            s = self.lb.curselection()
+            if s:
+                return self.files[s[0]]
+            return self.files[0] if self.files else None
+
+        def show_info(self):
+            f = self.cur()
+            if not f:
+                return
+            try:
+                i = probe(f)
+                tw, th = target_size(i["w"], i["h"], SIZES[self.vars["size"].get()])
+                n = i["frames"] * (2 if self.vars["smooth"].get() else 1)
+                self.info.config(text=f"{i['w']}x{i['h']}  |  {float(i['fps']):.2f} fps  |  {i['dur']:.1f} sec  |  "
+                                      f"~{n} frames AI se banenge  ->  {tw}x{th}")
+            except Exception as e:
+                self.info.config(text=f"Info nahi mila: {e}")
+
+        def pick_out(self):
+            d = filedialog.askdirectory()
+            if d:
+                self.vars["out"].set(d)
+
+        def open_out(self):
+            d = self.vars["out"].get()
+            os.makedirs(d, exist_ok=True)
+            if os.name == "nt":
+                os.startfile(d)
+
+        def opts(self):
+            v = self.vars
+            o = default_opts()
+            o["short"] = SIZES[v["size"].get()]
+            o["model"] = MODELS[v["model"].get()]
+            o["look"] = LOOKS[v["look"].get()]
+            o["sharp"] = round(float(v["sharp"].get()), 2)
+            o["grain"] = int(v["grain"].get())
+            o["deflicker"] = bool(v["deflicker"].get())
+            o["smooth"] = bool(v["smooth"].get())
+            o["hdr10"] = bool(v["hdr10"].get())
+            d = v["device"].get()
+            o["device"] = "cpu" if d.startswith("CPU") else ("gpu0" if d == "GPU 0" else ("gpu1" if d == "GPU 1" else "auto"))
+            o["device_label"] = d
+            q = v["quality"].get()
+            o["crf"], o["preset"] = {"Ultra (best)": (14, "slow"), "High": (17, "medium"),
+                                     "Fast encode": (19, "veryfast")}.get(q, (15, "slow"))
+            if o["short"] >= 2160:
+                o["batch"] = 24
+            return o
+
+        # ---- run
+        def start(self):
+            if self.busy:
+                return
+            if not self.files:
+                messagebox.showinfo(APP, "Pehle video daalo.")
+                return
+            out = self.vars["out"].get().strip()
+            try:
+                os.makedirs(out, exist_ok=True)
+            except Exception as e:
+                messagebox.showerror(APP, f"Save folder nahi bana: {e}")
+                return
+            self.save_cfg()
+            self.busy, self.stopping = True, False
+            self.go.state(["disabled"])
+            self.stopb.pack(side="right", padx=8)
+            o = self.opts()
+            files = list(self.files)
+            threading.Thread(target=self.worker, args=(files, out, o), daemon=True).start()
+
+        def stop(self):
+            self.stopping = True
+            self.log("Rok raha hoon...")
+
+        def worker(self, files, out, o):
+            done_files = []
+            for i, f in enumerate(files):
+                if self.stopping:
+                    break
+                self.q.put(("log", f"\n=== ({i + 1}/{len(files)}) {os.path.basename(f)} ==="))
+                self.q.put(("file", (i, len(files))))
+                t0 = time.time()
+                try:
+                    job = Job(f, out, dict(o), lambda t: self.q.put(("log", t)),
+                              lambda a, b, s: self.q.put(("prog", (a, b, s))), lambda: self.stopping)
+                    r = job.run()
+                    done_files.append(r)
+                    self.q.put(("log", f"     Time laga: {fmt_t(time.time() - t0)}"))
+                except Cancelled:
+                    self.q.put(("log", "Roka gaya."))
+                    break
+                except Exception as e:
+                    self.q.put(("log", "GALTI: " + str(e)))
+            self.q.put(("done", done_files))
+
+        def poll(self):
+            try:
+                while True:
+                    k, v = self.q.get_nowait()
+                    if k == "log":
+                        self.log(v)
+                    elif k == "file":
+                        self.fi = v
+                    elif k == "prog":
+                        a, b, s = v
+                        self.pb["value"] = 1000 * a / max(1, b)
+                        pre = ""
+                        if getattr(self, "fi", None) and self.fi[1] > 1:
+                            pre = f"Video {self.fi[0] + 1}/{self.fi[1]}  |  "
+                        self.st_lbl.config(text=f"{pre}{s}:  frame {a} / {b}")
+                    elif k == "done":
+                        self.busy = False
+                        self.go.state(["!disabled"])
+                        self.stopb.pack_forget()
+                        self.pb["value"] = 1000 if v else 0
+                        self.st_lbl.config(text=f"Ho gaya: {len(v)} video ready" if v else "Ruka / fail")
+                        if v:
+                            if messagebox.askyesno(APP, f"{len(v)} video upscale ho gaye.\nFolder kholun?"):
+                                self.open_out()
+                    elif k == "preview":
+                        self.show_preview(*v)
+                    elif k == "pverr":
+                        messagebox.showerror(APP, v)
+            except queue.Empty:
+                pass
+            self.root.after(150, self.poll)
+
+        # ---- preview
+        def preview(self):
+            f = self.cur()
+            if not f:
+                messagebox.showinfo(APP, "Pehle video daalo.")
+                return
+            if Image is None:
+                messagebox.showerror(APP, "Preview module missing.")
+                return
+            if self.busy:
+                messagebox.showinfo(APP, "Abhi kaam chal raha hai.")
+                return
+            self.log("Preview bana raha hoon (1 frame, 10-60 sec lag sakte hain)...")
+            o = self.opts()
+            threading.Thread(target=self.make_preview, args=(f, o), daemon=True).start()
+
+        def make_preview(self, f, o):
+            try:
+                a, b = render_preview(f, o, lambda t: self.q.put(("log", t)))
+                self.q.put(("preview", (a, b)))
+            except Exception as e:
+                self.q.put(("pverr", "Preview nahi bana:\n" + str(e)[-600:]))
+
+        def show_preview(self, a, b):
+            top = tk.Toplevel(self.root, bg=BG)
+            top.title("Pehle / Baad  -  drag karke compare karo")
+            ia, ib = Image.open(a), Image.open(b)
+            sw, sh = self.root.winfo_screenwidth() - 120, self.root.winfo_screenheight() - 200
+            r = min(sw / ib.width, sh / ib.height, 1.0)
+            W, H = int(ib.width * r), int(ib.height * r)
+            ia = ia.resize((W, H), Image.BICUBIC)
+            ib = ib.resize((W, H), Image.LANCZOS)
+            cv = tk.Canvas(top, width=W, height=H, bg=BG, highlightthickness=0)
+            cv.pack(padx=10, pady=(10, 4))
+            tk.Label(top, text="Bayein: PEHLE (original, bas bada kiya)    |    Daayein: BAAD (AK AI upscale)    "
+                               "-  mouse ghumao line hilane ke liye",
+                     bg=BG, fg=MUTED, font=("Segoe UI", 10)).pack(pady=(0, 10))
+            top.ia, top.ib = ia, ib
+            st = {"x": W // 2}
+
+            def draw(x):
+                x = max(1, min(W - 1, x))
+                comp = ib.copy()
+                comp.paste(ia.crop((0, 0, x, H)), (0, 0))
+                top.ph = ImageTk.PhotoImage(comp)
+                cv.delete("all")
+                cv.create_image(0, 0, image=top.ph, anchor="nw")
+                cv.create_line(x, 0, x, H, fill=ACC, width=3)
+                cv.create_text(12, 12, text="PEHLE", fill="white", anchor="nw", font=("Segoe UI", 12, "bold"))
+                cv.create_text(W - 12, 12, text="BAAD", fill=ACC, anchor="ne", font=("Segoe UI", 12, "bold"))
+            cv.bind("<Motion>", lambda e: draw(e.x))
+            draw(st["x"])
+            self.log("Preview ready.")
+
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
+
+
+def render_preview(f, o, log):
+    info = probe(f)
+    tw, th = target_size(info["w"], info["h"], o["short"])
+    work = tempfile.mkdtemp(prefix="ak_pv_")
+    try:
+        src = os.path.join(work, "in")
+        out = os.path.join(work, "out")
+        os.makedirs(src)
+        os.makedirs(out)
+        t = max(0.0, info["dur"] / 2)
+        r = run([FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", f, "-frames:v", "1", "-pix_fmt", "rgb24",
+                 os.path.join(src, "000001.png")])
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr)
+        model = o["model"]
+        short_src = min(info["w"], info["h"])
+        if model == "realesrgan-x4plus":
+            scale = 4
+        else:
+            scale = 2 if short_src * 2 >= o["short"] else (3 if short_src * 3 >= o["short"] else 4)
+            model = f"realesr-animevideov3-x{scale}"
+        job = Job(f, work, dict(o), log, lambda *a: None, lambda: False)
+        code, n, txt = job.upscale_dir(src, out, model, scale, 1, 0, 1)
+        if n < 1:
+            raise RuntimeError("AI upscale nahi chala:\n" + txt)
+        before = os.path.join(tempfile.gettempdir(), "ak_preview_before.png")
+        after = os.path.join(tempfile.gettempdir(), "ak_preview_after.png")
+        run([FFMPEG, "-v", "error", "-y", "-i", os.path.join(src, "000001.png"), "-vf",
+             f"scale={tw}:{th}:flags=bicubic", before])
+        lf = [f"scale={tw}:{th}:flags=lanczos"] + look_filters(o["look"], o["sharp"], o["grain"], False, still=True)
+        r = run([FFMPEG, "-v", "error", "-y", "-i", os.path.join(out, "000001.png"), "-vf", ",".join(lf), after])
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr)
+        return before, after
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def cli(argv):
+    """ak_upscaler.exe --cli input.mp4 outdir [size] [model] [look] [device]"""
+    o = default_opts()
+    src, outdir = argv[0], argv[1]
+    if len(argv) > 2:
+        o["short"] = int(argv[2])
+    if len(argv) > 3:
+        o["model"] = argv[3]
+    if len(argv) > 4:
+        o["look"] = argv[4]
+    if len(argv) > 5:
+        o["device"] = argv[5]
+    for a in argv[6:]:
+        if a == "smooth":
+            o["smooth"] = True
+        if a == "hdr10":
+            o["hdr10"] = True
+        if a.startswith("grain="):
+            o["grain"] = int(a[6:])
+    os.makedirs(outdir, exist_ok=True)
+    job = Job(src, outdir, o, lambda t: print(t, flush=True),
+              lambda a, b, s: None, lambda: False)
+    print(job.run())
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--cli":
+        try:
+            cli(sys.argv[2:])
+        except Exception:
+            traceback.print_exc()
+            sys.exit(1)
+    else:
+        gui()

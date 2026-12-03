@@ -376,7 +376,13 @@ def gui():
         def __init__(self, root):
             self.root = root
             root.title(f"{APP}  v{VER}  -  AK MEDIA")
-            root.geometry("1120x740")
+            sh = root.winfo_screenheight()
+            root.geometry(f"1120x{min(740, sh - 90)}+20+10")
+            if sh < 900 and os.name == "nt":
+                try:
+                    root.state("zoomed")
+                except Exception:
+                    pass
             root.minsize(980, 640)
             root.configure(bg=BG)
             try:
@@ -481,7 +487,7 @@ def gui():
             ttk.Label(pv, text="  settings check karne ke liye, poora video chalane se pehle", style="M.TLabel").pack(side="left")
 
             ttk.Label(left, text="LOG", style="H.TLabel").pack(anchor="w", pady=(10, 2))
-            self.logt = tk.Text(left, height=8, bg="#0b0d12", fg="#c9d1e3", font=("Consolas", 9),
+            self.logt = tk.Text(left, height=6, bg="#0b0d12", fg="#c9d1e3", font=("Consolas", 9),
                                 borderwidth=0, highlightthickness=0, wrap="word")
             self.logt.pack(fill="both", expand=False)
 
@@ -532,7 +538,7 @@ def gui():
                       command=lambda e: self.sh_lbl.config(text=f"{self.vars['sharp'].get():.2f}")).pack(side="left", fill="x", expand=True)
             self.sh_lbl.pack(side="left")
             self.sh_lbl.config(text=f"{self.vars['sharp'].get():.2f}")
-            sec("FILM GRAIN  (AI plastic skin hatane ke liye)")
+            sec("FILM GRAIN  (plastic skin hatao)")
             gr = ttk.Frame(right, style="Panel.TFrame")
             gr.pack(fill="x")
             self.gr_lbl = ttk.Label(gr, text="", style="P.TLabel", width=5)

@@ -33,6 +33,20 @@ ESRGAN = os.environ.get("AK_ESRGAN") or tool("realesrgan-ncnn-vulkan")
 ESRGAN_MODELS = res("esrgan_models")
 RIFE = os.environ.get("AK_RIFE") or tool("rife-ncnn-vulkan")
 RIFE_MODEL = res("rife-v4.6")
+LVP_DIR = res("lavapipe")
+
+
+def soft_env():
+    """CPU mode: Mesa lavapipe (software Vulkan) - GPU na ho tab bhi chalega."""
+    e = dict(os.environ)
+    js = [os.path.join(LVP_DIR, f) for f in (os.listdir(LVP_DIR) if os.path.isdir(LVP_DIR) else [])
+          if f.endswith(".json")]
+    if js:
+        e["VK_DRIVER_FILES"] = js[0]
+        e["VK_ICD_FILENAMES"] = js[0]
+    return e
+
+
 CFG = os.path.join(os.path.expanduser("~"), ".ak_upscaler_pro.json")
 
 SIZES = {  # label -> short side
@@ -146,9 +160,9 @@ class Job:
         if r.returncode != 0:
             raise RuntimeError(f"{what} fail hua:\n{r.stderr[-1500:]}")
 
-    def watch(self, cmd, outdir, total, base_done, all_total, stage):
+    def watch(self, cmd, outdir, total, base_done, all_total, stage, env=None):
         """Run ncnn tool, count files for progress."""
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
                                      creationflags=NOWIN, text=True, encoding="utf-8", errors="replace")
         lines = []
 
@@ -289,15 +303,19 @@ class Job:
                 "-m", ESRGAN_MODELS]
         if self.o.get("tile"):
             base += ["-t", str(self.o["tile"])]
-        cmd = base + self.gpu_args("esrgan")
+        d = self.o.get("device", "auto")
+        if d == "cpu":
+            return self.watch(base + ["-g", "0", "-t", "200"], bout, n, done, total, "AI upscale (CPU)",
+                              env=soft_env())
+        cmd = base + (["-g", d[3:]] if d.startswith("gpu") else [])
         code, got, txt = self.watch(cmd, bout, n, done, total, "AI upscale")
-        if got < n and self.o.get("device", "auto") == "auto" and not getattr(self, "_fell_back", False):
-            self.log("     GPU se nahi hua, ab CPU pe try kar raha hoon (dheema hoga)...\n     " + txt[-300:])
-            self._fell_back = True
+        if got < n and d == "auto":
+            self.log("     GPU nahi mila / fail hua - ab CPU mode pe chala raha hoon (dheema hoga)...\n     "
+                     + txt[-200:].replace("\n", " | "))
             self.o["device"] = "cpu"
             shutil.rmtree(bout, ignore_errors=True)
             os.makedirs(bout)
-            code, got, txt = self.watch(base + ["-g", "-1"], bout, n, done, total, "AI upscale (CPU)")
+            return self.upscale_dir(bin_, bout, model, scale, n, done, total)
         return code, got, txt
 
     def final_filter(self, tw, th):
@@ -358,8 +376,8 @@ def gui():
         def __init__(self, root):
             self.root = root
             root.title(f"{APP}  v{VER}  -  AK MEDIA")
-            root.geometry("1120x760")
-            root.minsize(980, 680)
+            root.geometry("1120x740")
+            root.minsize(980, 640)
             root.configure(bg=BG)
             try:
                 root.iconbitmap(res("app.ico"))
@@ -428,6 +446,16 @@ def gui():
                      font=("Segoe UI", 10)).pack(side="left", pady=(6, 0))
             tk.Label(hdr, text="AK MEDIA", bg=BG, fg=ACC, font=("Segoe UI", 10, "bold")).pack(side="right")
 
+            # bottom
+            bot = tk.Frame(self.root, bg=BG)
+            bot.pack(side="bottom", fill="x", padx=16, pady=(0, 14))
+            self.go = ttk.Button(bot, text="UPSCALE SHURU KARO", style="Go.TButton", command=self.start)
+            self.go.pack(side="right")
+            self.stopb = ttk.Button(bot, text="Roko", style="Stop.TButton", command=self.stop)
+            self.st_lbl = tk.Label(bot, text="Tayyar", bg=BG, fg=MUTED, font=("Segoe UI", 10), anchor="w")
+            self.st_lbl.pack(fill="x")
+            self.pb = ttk.Progressbar(bot, maximum=1000)
+            self.pb.pack(fill="x", pady=(4, 0), padx=(0, 16))
             body = tk.Frame(self.root, bg=BG)
             body.pack(fill="both", expand=True, padx=16, pady=8)
 
@@ -453,7 +481,7 @@ def gui():
             ttk.Label(pv, text="  settings check karne ke liye, poora video chalane se pehle", style="M.TLabel").pack(side="left")
 
             ttk.Label(left, text="LOG", style="H.TLabel").pack(anchor="w", pady=(10, 2))
-            self.logt = tk.Text(left, height=10, bg="#0b0d12", fg="#c9d1e3", font=("Consolas", 9),
+            self.logt = tk.Text(left, height=8, bg="#0b0d12", fg="#c9d1e3", font=("Consolas", 9),
                                 borderwidth=0, highlightthickness=0, wrap="word")
             self.logt.pack(fill="both", expand=False)
 
@@ -531,16 +559,6 @@ def gui():
             ttk.Button(of, text="...", width=3, command=self.pick_out).pack(side="left", padx=(4, 0))
             ttk.Button(right, text="Folder kholo", command=self.open_out).pack(anchor="w", pady=(4, 0))
 
-            # bottom
-            bot = tk.Frame(self.root, bg=BG)
-            bot.pack(fill="x", padx=16, pady=(0, 14))
-            self.go = ttk.Button(bot, text="UPSCALE SHURU KARO", style="Go.TButton", command=self.start)
-            self.go.pack(side="right")
-            self.stopb = ttk.Button(bot, text="Roko", style="Stop.TButton", command=self.stop)
-            self.st_lbl = tk.Label(bot, text="Tayyar", bg=BG, fg=MUTED, font=("Segoe UI", 10), anchor="w")
-            self.st_lbl.pack(fill="x")
-            self.pb = ttk.Progressbar(bot, maximum=1000)
-            self.pb.pack(fill="x", pady=(4, 0), padx=(0, 16))
             self.log(f"{APP} v{VER} tayyar. Video daalo, settings chuno, 'UPSCALE SHURU KARO' dabao.")
             self.log("Tip: pehle 'Preview' se 1 frame dekh lo. GPU (Nvidia/AMD/Intel) ho to bahut tez chalta hai.")
 

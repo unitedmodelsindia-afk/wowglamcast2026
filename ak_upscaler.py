@@ -7,7 +7,7 @@ import os, sys, json, time, shutil, subprocess, threading, queue, tempfile, math
 from fractions import Fraction
 
 APP = "AK Video Upscaler Pro"
-VER = "1.0"
+VER = "1.1"
 NOWIN = 0x08000000 if os.name == "nt" else 0
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -58,6 +58,11 @@ MODELS = {
     "Best - Asli camera detail (Real-ESRGAN x4plus)": "realesrgan-x4plus",
     "Fast - Video model (AnimeVideo v3)": "realesr-animevideov3",
 }
+SOURCES = {
+    "AI video (Flow / Veo / Kling)": "ai",
+    "Mobile shoot - Cinema 24 fps": "mob24",
+    "Mobile shoot - Same FPS": "mob",
+}
 LOOKS = {
     "Original rang (sirf upscale)": "orig",
     "Natural Pro (saaf, crisp)": "natural",
@@ -73,7 +78,7 @@ def run(cmd, **kw):
 
 def probe(path):
     r = run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
-             "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames:stream_tags=rotate:"
+             "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames,color_transfer,color_primaries,color_space:stream_tags=rotate:"
              "stream_side_data=rotation:format=duration", "-of", "json", path])
     d = json.loads(r.stdout or "{}")
     s = (d.get("streams") or [{}])[0]
@@ -99,6 +104,8 @@ def probe(path):
     a = run([FFPROBE, "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
              "-of", "csv=p=0", path])
     return {"w": w, "h": h, "fps": fps, "dur": dur, "audio": bool(a.stdout.strip()),
+            "trc": s.get("color_transfer", ""), "prim": s.get("color_primaries", ""),
+            "csp": s.get("color_space", ""),
             "frames": int(round(dur * float(fps))) if dur else 0}
 
 
@@ -154,9 +161,9 @@ class Job:
                     pass
             raise Cancelled()
 
-    def ff(self, args, what):
+    def ff(self, args, what, cwd=None):
         self.check()
-        r = run([FFMPEG, "-hide_banner", "-y", "-v", "error"] + args)
+        r = run([FFMPEG, "-hide_banner", "-y", "-v", "error"] + args, cwd=cwd)
         if r.returncode != 0:
             raise RuntimeError(f"{what} fail hua:\n{r.stderr[-1500:]}")
 
@@ -205,10 +212,15 @@ class Job:
             os.makedirs(fr)
             self.log("1/4  Video ko images (frames) mein tod raha hoon...")
             self.progress(0, 1, "Frames nikal raha hoon")
-            self.ff(["-i", self.src, "-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "rgb24",
-                     os.path.join(fr, "%06d.png")], "Frame extract")
-            frames = sorted(os.listdir(fr))
             fps = info["fps"]
+            if o.get("source", "ai").startswith("mob"):
+                vf, fps = self.mobile_prep(info, work)
+                self.ff(["-i", self.src, "-map", "0:v:0", "-vf", vf, "-pix_fmt", "rgb24",
+                         os.path.join(fr, "%06d.png")], "Mobile frame extract", cwd=work)
+            else:
+                self.ff(["-i", self.src, "-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "rgb24",
+                         os.path.join(fr, "%06d.png")], "Frame extract")
+            frames = sorted(os.listdir(fr))
             self.log(f"     {len(frames)} frames mile ({float(fps):.3f} per second).")
 
             if o["smooth"]:
@@ -290,6 +302,42 @@ class Job:
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
+    def mobile_prep(self, info, work):
+        """iPhone / Android: HDR->normal, constant FPS (lip-sync safe), stabilise, denoise."""
+        o = self.o
+        f = []
+        trc = (info.get("trc") or "").lower()
+        if trc in ("arib-std-b67", "smpte2084"):
+            self.log(f"     Phone HDR video mila ({'HLG/Dolby Vision' if trc == 'arib-std-b67' else 'HDR10'}) "
+                     "- normal screen ke liye sahi rang mein badal raha hoon...")
+            f += [f"zscale=tin={trc}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100",
+                  "format=gbrpf32le", "zscale=p=bt709", "tonemap=tonemap=hable:desat=0",
+                  "zscale=t=bt709:m=bt709:r=tv", "format=yuv420p"]
+        if o.get("source") == "mob24":
+            fps = Fraction(24)
+            self.log("     Cinema 24 fps (film jaisa motion).")
+        else:
+            src = float(info["fps"])
+            fps = min((Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001), Fraction(30),
+                       Fraction(50), Fraction(60000, 1001), Fraction(60)), key=lambda x: abs(float(x) - src))
+            self.log(f"     FPS fix: {float(fps):.3f} constant (mobile ka badalta FPS audio sync bigaadta hai).")
+        if o.get("stab", True):
+            self.log("     Stabilise: haath ka shake nap raha hoon (pass 1)...")
+            try:
+                self.ff(["-i", self.src, "-map", "0:v:0", "-vf",
+                         ",".join(f + ["vidstabdetect=shakiness=6:accuracy=15:result=ak.trf"]), "-f", "null", "-"],
+                        "Stabilise detect", cwd=work)
+                f.append("vidstabtransform=input=ak.trf:smoothing=24:optzoom=1:zoomspeed=0.2:interpol=bicubic")
+                self.log("     Stabilise: shake hata raha hoon (gimbal jaisa).")
+            except Cancelled:
+                raise
+            except Exception as e:
+                self.log("     vidstab nahi chala, simple deshake use kar raha hoon. " + str(e)[-150:])
+                f.append("deshake")
+        f.append("hqdn3d=2.5:2:4:4")
+        f.append(f"fps={fps.numerator}/{fps.denominator}")
+        return ",".join(f), fps
+
     def gpu_args(self, kind):
         d = self.o.get("device", "auto")
         if d == "cpu":
@@ -356,7 +404,7 @@ def fmt_t(s):
 
 
 def default_opts():
-    return {"short": 1080, "model": "realesrgan-x4plus", "look": "natural", "sharp": 0.3, "grain": 0,
+    return {"source": "ai", "stab": True, "short": 1080, "model": "realesrgan-x4plus", "look": "natural", "sharp": 0.3, "grain": 0,
             "deflicker": True, "smooth": False, "hdr10": False, "device": "auto", "device_label": "Auto",
             "crf": 15, "preset": "slow", "batch": 40, "tile": 0}
 
@@ -504,12 +552,16 @@ def gui():
                 "deflicker": tk.BooleanVar(value=c.get("deflicker", True)),
                 "smooth": tk.BooleanVar(value=c.get("smooth", False)),
                 "hdr10": tk.BooleanVar(value=c.get("hdr10", False)),
+                "source": tk.StringVar(value=c.get("source", list(SOURCES)[0])),
+                "stab": tk.BooleanVar(value=c.get("stab", True)),
                 "device": tk.StringVar(value=c.get("device", "Auto (GPU, warna CPU)")),
                 "quality": tk.StringVar(value=c.get("quality", "Ultra (best)")),
                 "out": tk.StringVar(value=c.get("out", os.path.join(os.path.expanduser("~"), "Videos", "AK Upscaled"))),
             }
             if self.vars["look"].get() not in LOOKS:
                 self.vars["look"].set("Natural Pro (saaf, crisp)")
+            if self.vars["source"].get() not in SOURCES:
+                self.vars["source"].set(list(SOURCES)[0])
             if self.vars["size"].get() not in SIZES:
                 self.vars["size"].set("Full HD 1080p")
             if self.vars["model"].get() not in MODELS:
@@ -523,6 +575,8 @@ def gui():
                 cb.pack(anchor="w", fill="x")
                 return cb
 
+            sec("VIDEO KAHAN SE?  (AI ya Mobile)")
+            combo(self.vars["source"], list(SOURCES)).bind("<<ComboboxSelected>>", lambda e: self.show_info())
             sec("OUTPUT SIZE")
             combo(self.vars["size"], list(SIZES))
             sec("AI MODEL")
@@ -550,9 +604,8 @@ def gui():
             sec("EXTRA")
             ttk.Checkbutton(right, text="Deflicker (roshni ki jhilmil hatao)", variable=self.vars["deflicker"]).pack(anchor="w")
             ttk.Checkbutton(right, text="Smooth Motion - 2x FPS (24 -> 48, RIFE AI)", variable=self.vars["smooth"]).pack(anchor="w")
-            ttk.Checkbutton(right, text="Asli HDR10 file (HDR TV / YouTube HDR ke liye)", variable=self.vars["hdr10"]).pack(anchor="w")
-            ttk.Label(right, text="HDR10 normal phone/laptop pe feeka dikh sakta hai.\nWahan 'HDR Look' wala Look use karo.",
-                      style="M.TLabel").pack(anchor="w")
+            ttk.Checkbutton(right, text="Stabilise - mobile shake hatao (gimbal jaisa)", variable=self.vars["stab"]).pack(anchor="w")
+            ttk.Checkbutton(right, text="Asli HDR10 file (sirf HDR TV / YouTube HDR)", variable=self.vars["hdr10"]).pack(anchor="w")
 
             sec("QUALITY / DEVICE")
             combo(self.vars["quality"], ["Ultra (best)", "High", "Fast encode"])
@@ -608,7 +661,10 @@ def gui():
             try:
                 i = probe(f)
                 tw, th = target_size(i["w"], i["h"], SIZES[self.vars["size"].get()])
-                n = i["frames"] * (2 if self.vars["smooth"].get() else 1)
+                n = i["frames"]
+                if SOURCES[self.vars["source"].get()] == "mob24":
+                    n = int(i["dur"] * 24)
+                n *= (2 if self.vars["smooth"].get() else 1)
                 self.info.config(text=f"{i['w']}x{i['h']}  |  {float(i['fps']):.2f} fps  |  {i['dur']:.1f} sec  |  "
                                       f"~{n} frames AI se banenge  ->  {tw}x{th}")
             except Exception as e:
@@ -636,6 +692,8 @@ def gui():
             o["deflicker"] = bool(v["deflicker"].get())
             o["smooth"] = bool(v["smooth"].get())
             o["hdr10"] = bool(v["hdr10"].get())
+            o["source"] = SOURCES[v["source"].get()]
+            o["stab"] = bool(v["stab"].get())
             d = v["device"].get()
             o["device"] = "cpu" if d.startswith("CPU") else ("gpu0" if d == "GPU 0" else ("gpu1" if d == "GPU 1" else "auto"))
             o["device_label"] = d
@@ -838,6 +896,10 @@ def cli(argv):
             o["smooth"] = True
         if a == "hdr10":
             o["hdr10"] = True
+        if a.startswith("source="):
+            o["source"] = a[7:]
+        if a == "nostab":
+            o["stab"] = False
         if a.startswith("grain="):
             o["grain"] = int(a[6:])
     os.makedirs(outdir, exist_ok=True)

@@ -58,7 +58,7 @@ jobs:
           .\ffmpeg.exe -v error -y -i rl\input.jpg -vf scale=64:-2 small.png
           $sw = [Diagnostics.Stopwatch]::StartNew(); .\realesrgan-ncnn-vulkan.exe -i small.png -o o1.png -n realesr-animevideov3-x2 -s 2 -g 0 2>&1 | Select-Object -Last 6; "anim x2 64px: $($sw.Elapsed.TotalSeconds)s"; Test-Path o1.png
           $sw = [Diagnostics.Stopwatch]::StartNew(); .\realesrgan-ncnn-vulkan.exe -i small.png -o o2.png -n realesrgan-x4plus -s 4 -g 0 2>&1 | Select-Object -Last 6; "x4plus 64px: $($sw.Elapsed.TotalSeconds)s"; Test-Path o2.png
-          python ak_upscaler.py --cli t.mp4 testout 1080 realesr-animevideov3 cine cpu 2>&1
+          python ak_upscaler.py --cli t.mp4 testout 1080 realesr-animevideov3 cine cpu source=mob24 2>&1
           python ak_upscaler.py --cli t2.mp4 testout 1080 realesrgan-x4plus natural auto 2>&1
           Get-ChildItem testout
           Remove-ItemProperty -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Name $j
@@ -92,8 +92,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete upscaler-pro-v1 --yes --cleanup-tag 2>$null
+          gh release delete upscaler-pro-v11 --yes --cleanup-tag 2>$null
           $assets = @("dist\AK_Video_Upscaler_Pro.exe")
           if (Test-Path gui.png) { $assets += "gui.png" }
           if (Test-Path smoke_x4plus.mp4) { $assets += "smoke_x4plus.mp4" }
-          gh release create upscaler-pro-v1 @assets --target upscaler-pro-app --title "AK Video Upscaler Pro v1.0" --notes "Windows exe"
+          gh release create upscaler-pro-v11 @assets --target upscaler-pro-app --title "AK Video Upscaler Pro v1.1" --notes "Windows exe"

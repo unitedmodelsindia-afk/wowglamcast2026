@@ -12,14 +12,14 @@ jobs:
       - name: Bundle ffmpeg
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force app\bin | Out-Null
+          New-Item -ItemType Directory -Force app\ffmpeg | Out-Null
           Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ff.zip
           Expand-Archive ff.zip -DestinationPath ffx
           $f = Get-ChildItem ffx -Recurse -Filter ffmpeg.exe | Select-Object -First 1
-          Copy-Item $f.FullName app\bin\ffmpeg.exe
-          Copy-Item (Join-Path $f.DirectoryName ffprobe.exe) app\bin\ffprobe.exe
-          Copy-Item (Get-ChildItem ffx -Recurse -Filter LICENSE | Select-Object -First 1).FullName app\bin\LICENSE_ffmpeg.txt
-          Get-ChildItem app\bin
+          Copy-Item $f.FullName app\ffmpeg\ffmpeg.exe
+          Copy-Item (Join-Path $f.DirectoryName ffprobe.exe) app\ffmpeg\ffprobe.exe
+          Copy-Item (Get-ChildItem ffx -Recurse -Filter LICENSE | Select-Object -First 1).FullName app\ffmpeg\LICENSE_ffmpeg.txt
+          Get-ChildItem app\ffmpeg
       - name: Build installer
         shell: pwsh
         run: |
@@ -35,7 +35,7 @@ jobs:
         shell: pwsh
         run: |
           Start-Process -Wait .\CineForge_Offline_Setup_v2.exe -ArgumentList "/S","/D=C:\CF_test"
-          Get-ChildItem C:\CF_test, C:\CF_test\bin | Select-Object FullName,Length
+          Get-ChildItem C:\CF_test, C:\CF_test\ffmpeg | Select-Object FullName,Length
           .\ci\test.ps1
           Get-Content result.json
       - name: Release

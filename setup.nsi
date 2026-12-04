@@ -64,6 +64,6 @@ Section "Uninstall"
   Delete "$INSTDIR\cfwindow.cmd"
   Delete "$INSTDIR\START_CineForge.cmd"
   Delete "$INSTDIR\README.txt"
-  RMDir /r "$INSTDIR\bin"
+  RMDir /r "$INSTDIR\ffmpeg"
   Delete "$INSTDIR\Uninstall_CineForge.exe"
 SectionEnd

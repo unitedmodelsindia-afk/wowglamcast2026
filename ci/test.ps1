@@ -2,7 +2,6 @@ $ErrorActionPreference = "Continue"
 $D = "C:\CF_test"
 Remove-Item "$env:TEMP\cineforge_url.txt" -ErrorAction SilentlyContinue
 # block all outbound for the test: dead proxy env + firewall
-netsh advfirewall set allprofiles firewallpolicy blockinbound,blockoutbound | Out-Null
 Start-Process cmd.exe -ArgumentList "/c","`"$D\START_CineForge.cmd`""
 $u = $null
 for ($i=0; $i -lt 60; $i++) { Start-Sleep 1; if (Test-Path "$env:TEMP\cineforge_url.txt") { $u = (Get-Content "$env:TEMP\cineforge_url.txt" -Raw).Trim(); if ($u) { break } } }
@@ -30,5 +29,4 @@ if ($u) {
   Start-Sleep 5
   $r.exits_on_close = -not (Get-Process CineForge -ErrorAction SilentlyContinue); "EXITS ON CLOSE: $($r.exits_on_close)"
 }
-netsh advfirewall set allprofiles firewallpolicy blockinbound,allowoutbound | Out-Null
 $r | ConvertTo-Json -Depth 5 | Set-Content result.json

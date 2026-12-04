@@ -14,7 +14,7 @@ set "E=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
 if not exist "%E%" set "E=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
 if not exist "%E%" set "E=%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"
 if not exist "%E%" goto nobrowser
-start "" /wait "%E%" --app=%U% --user-data-dir="%LOCALAPPDATA%\AK Media\CineForge\window" --no-first-run --no-default-browser-check --disable-sync --disable-extensions --disable-background-networking --disable-component-update --proxy-server=127.0.0.1:9 --window-size=1400,900
+start "" /wait "%E%" --app=%U% --user-data-dir="%LOCALAPPDATA%\AK Media\CineForge\window" --no-first-run --no-default-browser-check --disable-sync --disable-extensions --disable-background-networking --disable-component-update --disable-features=Translate,msEdgeTranslate --disable-translate --proxy-server=127.0.0.1:9 --window-size=1400,900
 taskkill /f /im CineForge.exe >nul 2>&1
 goto :eof
 :nobrowser

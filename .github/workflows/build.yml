@@ -1,0 +1,49 @@
+name: build-cineforge
+on:
+  push:
+    branches: [cineforge-app]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bundle ffmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath ffx
+          $f = Get-ChildItem ffx -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item $f.FullName app\bin\ffmpeg.exe
+          Copy-Item (Join-Path $f.DirectoryName ffprobe.exe) app\bin\ffprobe.exe
+          Copy-Item (Get-ChildItem ffx -Recurse -Filter LICENSE | Select-Object -First 1).FullName app\bin\LICENSE_ffmpeg.txt
+          Get-ChildItem app\bin
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $m = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (!(Test-Path $m)) { choco install nsis -y --no-progress | Out-Null }
+          if (!(Test-Path $m)) { $m = (Get-ChildItem "C:\Program Files*\NSIS\makensis.exe" | Select-Object -First 1).FullName }
+          & $m /V2 setup.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis fail" }
+          Get-Item CineForge_Offline_Setup_v2.exe | Select-Object Length
+      - name: Install + offline test
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          Start-Process -Wait .\CineForge_Offline_Setup_v2.exe -ArgumentList "/S","/D=C:\CF_test"
+          Get-ChildItem C:\CF_test, C:\CF_test\bin | Select-Object FullName,Length
+          .\ci\test.ps1
+          Get-Content result.json
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete cineforge-v2 --yes --cleanup-tag 2>$null
+          $a = @("CineForge_Offline_Setup_v2.exe")
+          if (Test-Path result.json) { $a += "result.json" }
+          if (Test-Path cf_window.png) { $a += "cf_window.png" }
+          gh release create cineforge-v2 @a --target cineforge-app --title "CineForge v2 (100% offline, own window)" --notes "Windows setup"

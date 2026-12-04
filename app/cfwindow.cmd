@@ -1,8 +1,14 @@
 @echo off
 rem CineForge ko apni alag window mein kholta hai (browser tab nahi). Args: url.dll,FileProtocolHandler URL
 setlocal
-set "U=%~2"
-if "%U%"=="" set "U=%~1"
+:findurl
+if "%~1"=="" goto gotit
+set "A=%~1"
+if /i "%A:~0,4%"=="http" set "U=%~1"
+shift
+goto findurl
+:gotit
+if "%U%"=="" exit /b 1
 > "%TEMP%\cineforge_url.txt" echo %U%
 set "E=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
 if not exist "%E%" set "E=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"

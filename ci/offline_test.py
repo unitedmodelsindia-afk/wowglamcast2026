@@ -2,9 +2,15 @@ import runpy, threading, time, os, sys, urllib.request, re, json
 os.chdir(sys.argv[1]); sys.path.insert(0, sys.argv[1])
 res = {}
 def chk():
-    time.sleep(int(os.environ.get("WAIT", "90")))
-    import offline_guard as g
     o = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    t0 = time.time()
+    while time.time() - t0 < int(os.environ.get("WAIT", "90")):
+        try:
+            o.open("http://127.0.0.1:7864/", timeout=5).read(); break
+        except Exception:
+            time.sleep(5)
+    res["ui_up_after_sec"] = round(time.time() - t0)
+    import offline_guard as g
     try:
         h = o.open("http://127.0.0.1:7864/", timeout=20).read().decode("utf-8", "ignore")
         res["ui_ok"] = len(h) > 1000; res["google_fonts_in_ui"] = "fonts.googleapis" in h

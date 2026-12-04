@@ -34,8 +34,9 @@ jobs:
         shell: pwsh
         run: |
           pip install -q -r C:\AKSG_test\requirements.txt
-          $env:WAIT = "100"
-          python ci\offline_test.py C:\AKSG_test 2>&1 | Select-Object -Last 30
+          $env:WAIT = "420"
+          python -u ci\offline_test.py C:\AKSG_test 2>&1 | Select-Object -Last 40
+          if (Test-Path C:\AKSG_test\engine_log.txt) { Get-Content C:\AKSG_test\engine_log.txt -Tail 15 }
       - name: Release
         shell: pwsh
         env:

@@ -17,11 +17,11 @@ jobs:
           if (!(Test-Path $m)) { $m = (Get-ChildItem "C:\Program Files*\NSIS\makensis.exe" | Select-Object -First 1).FullName }
           & $m /V2 setup.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis fail" }
-          Get-Item AK_Song_Generator_Setup_v15.exe | Select-Object Length
+          Get-Item AK_Song_Generator_Setup_v16.exe | Select-Object Length
       - name: Silent install test
         shell: pwsh
         run: |
-          Start-Process -Wait .\AK_Song_Generator_Setup_v15.exe -ArgumentList "/S","/D=C:\AKSG_test"
+          Start-Process -Wait .\AK_Song_Generator_Setup_v16.exe -ArgumentList "/S","/D=C:\AKSG_test"
           Get-ChildItem C:\AKSG_test | Select-Object Name
           if (!(Test-Path C:\AKSG_test\offline_guard.py)) { throw "install fail" }
           if (!(Test-Path C:\AKSG_test\engine\ace-server.exe)) { throw "engine missing" }
@@ -42,7 +42,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete song-gen-v15 --yes --cleanup-tag 2>$null
-          $a = @("AK_Song_Generator_Setup_v15.exe")
+          gh release delete song-gen-v16 --yes --cleanup-tag 2>$null
+          $a = @("AK_Song_Generator_Setup_v16.exe")
           if (Test-Path offline_result.json) { $a += "offline_result.json" }
-          gh release create song-gen-v15 @a --target song-gen-app --title "AK Song Generator v15 (100% offline)" --notes "Windows setup"
+          if (Test-Path v16_window.png) { $a += "v16_window.png" }
+          if (Test-Path exit_fail.txt) { $a += "exit_fail.txt" }
+          gh release create song-gen-v16 @a --target song-gen-app --title "AK Song Generator v16 (100% offline, own window)" --notes "Windows setup"

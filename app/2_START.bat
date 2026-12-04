@@ -20,7 +20,8 @@ title AK Song Generator
 if not exist "models\vae-BF16.gguf" ( echo Models nahi mile. 1_INSTALL.bat dobara chalao. & pause & exit /b 1 )
 set GRADIO_ANALYTICS_ENABLED=False
 set PATH=%~dp0engine;%PATH%
-echo AK Song Generator start ho raha hai... browser khud khulega: http://127.0.0.1:7864
-echo Ye window band mat karna jab tak music bana rahe ho.
+echo AK Song Generator start ho raha hai... apni alag window khud khulegi (100%% OFFLINE).
+echo Ye kaali window band mat karna jab tak music bana rahe ho.
 .venv\Scripts\python.exe app.py
-pause
+if errorlevel 1 ( pause & exit /b 1 )
+exit

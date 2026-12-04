@@ -23,9 +23,27 @@ def chk():
         urllib.request.urlopen("https://huggingface.co", timeout=8); res["outside_net"] = "OPEN (BAD)"
     except Exception as e:
         res["outside_net"] = "blocked: " + str(e)[:80]
+    time.sleep(20)
+    import subprocess
+    ws = os.environ.get("GITHUB_WORKSPACE", ".")
+    ps = subprocess.run(["powershell", "-NoProfile", "-Command",
+        "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*app_window_main*' } | Select-Object -First 1 -ExpandProperty CommandLine"],
+        capture_output=True, text=True).stdout
+    res["app_window_open"] = "--app=" in ps
+    res["window_proxy_locked"] = "127.0.0.1:9" in ps
+    shot = os.path.join(ws, "v16_window.png")
+    subprocess.run(["powershell", "-NoProfile", "-Command",
+        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $bmp.Save('%s')" % shot])
+    res["blocked_after_window"] = list(g.BLOCKED)
     print("RESULT " + json.dumps(res)); sys.stdout.flush()
-    open(os.path.join(os.environ.get("GITHUB_WORKSPACE", "."), "offline_result.json"), "w").write(json.dumps(res, indent=1))
-    os._exit(0)
+    open(os.path.join(ws, "offline_result.json"), "w").write(json.dumps(res, indent=1))
+    # window band karo -> app khud band hona chahiye
+    subprocess.run(["powershell", "-NoProfile", "-Command",
+        "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*app_window_main*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"])
+    time.sleep(40)
+    print("APP DID NOT EXIT AFTER WINDOW CLOSE"); sys.stdout.flush()
+    open(os.path.join(ws, "exit_fail.txt"), "w").write("x")
+    os._exit(3)
 threading.Thread(target=chk, daemon=True).start()
 sys.argv = ["app.py"]
 runpy.run_path("app.py", run_name="__main__")

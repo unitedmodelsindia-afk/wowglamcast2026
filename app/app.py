@@ -1844,8 +1844,8 @@ def open_remix():
     import webbrowser, pathlib
     if not os.path.isfile(REMIX_HTML):
         raise gr.Error("Remix Studio files nahi mili (assets/remix). Update dobara chalao.")
-    webbrowser.open(pathlib.Path(REMIX_HTML).as_uri())
-    return "Remix Studio naye browser tab mein khul gaya. Gaana 'Meri Songs' folder se upload kar sakte ho."
+    ak_open_window(pathlib.Path(REMIX_HTML).as_uri(), name="remix")
+    return "Remix Studio alag window mein khul gaya. Gaana 'Meri Songs' folder se upload kar sakte ho."
 
 with gr.Blocks(title="AK Song Generator") as demo:
     gr.HTML(ak_header("AK SONG GENERATOR", "Likho, Create dabao, gaana taiyaar  |  100% OFFLINE"))
@@ -2348,17 +2348,72 @@ with gr.Blocks(title="AK Song Generator") as demo:
                  [vo_status, vo_out, vo_dl, vo_dl_voice, vo_made], concurrency_limit=1, concurrency_id="voiceover")
     demo.load(lambda: (vo_songs_dd(None), vo_made_dd(None)), None, [vo_song, vo_made], queue=False)
 
+
+# ---------------------------------------------------------------- v16: apni alag App Window (browser tab nahi)
+def _ak_find_window_exe():
+    pf = [os.environ.get(k, "") for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+    cands = []
+    for base in pf:
+        if base:
+            cands += [os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"),
+                      os.path.join(base, "Google", "Chrome", "Application", "chrome.exe")]
+    for c in cands:
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+def ak_open_window(url, name="main", wait=False):
+    """App ko apni alag window mein kholo: na address bar, na tabs. Window ka apna profile (sign-in/sync nahi),
+    aur bahar ka har request ek band proxy (127.0.0.1:9) par jaata hai - yaani window bhi 100% offline."""
+    exe = _ak_find_window_exe()
+    if not exe:
+        import webbrowser
+        webbrowser.open(url)
+        return None
+    prof = os.path.join(HERE, "tools", "app_window_" + name)
+    os.makedirs(prof, exist_ok=True)
+    args = [exe, f"--app={url}", f"--user-data-dir={prof}", "--window-size=1400,920",
+            "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking",
+            "--disable-component-update", "--disable-default-apps", "--disable-extensions", "--disable-domain-reliability",
+            "--disable-client-side-phishing-detection", "--no-pings", "--metrics-recording-only", "--disable-breakpad",
+            "--disable-features=Translate,OptimizationHints,MediaRouter,msEdgeSidebarV2,msImplicitSignin,EdgeCollections,msShoppingExp,msEdgeShopping,AutofillServerCommunication,InterestFeedContentSuggestions",
+            "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=127.0.0.1;localhost"]
+    try:
+        p = subprocess.Popen(args, creationflags=0x08000000 if os.name == "nt" else 0)
+    except Exception as e:
+        print("App window nahi khuli:", e)
+        import webbrowser
+        webbrowser.open(url)
+        return None
+    if wait:
+        p.wait()
+    return p
+
 if __name__ == "__main__":
     import socket as _sk, webbrowser as _wb
     def _ak_port_busy(port):
         with _sk.socket(_sk.AF_INET, _sk.SOCK_STREAM) as _s:
             return _s.connect_ex(("127.0.0.1", port)) == 0
     if _ak_port_busy(UI_PORT):
-        print(f"Studio pehle se chal raha hai: http://127.0.0.1:{UI_PORT}")
-        _wb.open(f"http://127.0.0.1:{UI_PORT}")
+        print("AK Song Generator pehle se chal raha hai - window khol rahe hain.")
+        ak_open_window(f"http://127.0.0.1:{UI_PORT}/")
         raise SystemExit(0)
     start_engine()
     n = STORE.recover()
     if n: print(f"{n} adhoori job(s) mili - jahan ruka tha us step se dobara chalengi.")
     WORKER.start()
-    demo.queue(default_concurrency_limit=1).launch(server_name="127.0.0.1", footer_links=["settings"], share=False, server_port=UI_PORT, inbrowser=True, favicon_path=_AKFAV, allowed_paths=[LIB.SDIR, LIB.VDIR, OUT, JOBS.JDIR, VO.out_dir()], css=CSS, head=AUTOSAVE_JS + DARK_JS, theme=gr.themes.Soft(primary_hue="orange", secondary_hue="pink", font=["Segoe UI", "system-ui", "Arial", "sans-serif"], font_mono=["Consolas", "Courier New", "monospace"]))
+    demo.queue(default_concurrency_limit=1).launch(server_name="127.0.0.1", footer_links=["settings"], share=False, server_port=UI_PORT, inbrowser=False, prevent_thread_lock=True, favicon_path=_AKFAV, allowed_paths=[LIB.SDIR, LIB.VDIR, OUT, JOBS.JDIR, VO.out_dir()], css=CSS, head=AUTOSAVE_JS + DARK_JS, theme=gr.themes.Soft(primary_hue="orange", secondary_hue="pink", font=["Segoe UI", "system-ui", "Arial", "sans-serif"], font_mono=["Consolas", "Courier New", "monospace"]))
+    print("AK Song Generator window khul rahi hai (100% offline). Window band karoge to app bhi band ho jayega.")
+    _w = ak_open_window(f"http://127.0.0.1:{UI_PORT}/", wait=False)
+    if _w is not None:
+        _w.wait()
+        time.sleep(2)
+        print("Window band - app band ho raha hai. Adhoori job agli baar wahin se chalegi.")
+        try: _stop()
+        except Exception: pass
+        try: demo.close()
+        except Exception: pass
+        os._exit(0)
+    else:
+        demo.block_thread()

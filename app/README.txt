@@ -1,3 +1,10 @@
+NAYA UPDATE (4 Dec 2026, v16) - APNI ALAG WINDOW (BROWSER NAHI)
+- App ab Chrome/Edge ke tab mein nahi khulta. Apni alag "AK Song Generator" window khulti hai - na address bar, na tabs.
+- Is window ka apna alag profile hai (aapka browser, history, sign-in se koi lena dena nahi) aur iska internet poora band hai.
+- Window band karo = app band (engine bhi). Adhoori job agli baar wahin se chalegi.
+- Remix Studio bhi alag window mein khulta hai.
+- 127.0.0.1 = aapka apna PC. Ye internet nahi hai - wifi band karke bhi app poora chalega.
+
 NAYA UPDATE (4 Dec 2026, v15) - 100% OFFLINE
 - App ab chalte waqt ek bhi baar internet nahi chhoota. "Offline tala" laga hai: PC ke bahar koi connection ho hi nahi sakta,
   sirf isi PC ke andar (127.0.0.1) app aur music engine baat karte hain. Koi upload, update check ya tracking nahi.

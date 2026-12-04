@@ -1,0 +1,9 @@
+AK Song Generator - License notice (2026-11-16)
+
+Is app mein "Meri Awaaz (Voice Clone)" ke liye Seed-VC (https://github.com/Plachtaa/seed-vc) use hota hai, jo GNU GPL-3.0 license mein hai.
+Seed-VC ko app ke saath distribute karne ki wajah se AK Song Generator ko bhi GPL-3.0 ke niyam maanne honge:
+- Jisko bhi app do, use poora source code bhi do (ye Python app hai, source pehle se folder mein hai) ya source ka link do.
+- GPL-3.0 license text (https://www.gnu.org/licenses/gpl-3.0.txt) app ke saath rakho.
+- Koi bhi ise badal ke aage de sakta hai, isi license mein.
+Doosre hisse: ACE-Step 1.5 / acestep.cpp, RagaLoRA (Apache-2.0), Demucs (MIT) - apne apne license.
+Voice Clone sirf apni awaaz ya written permission wali awaaz ke liye. Kisi ki awaaz bina ijazat copy karna kanoon ke khilaaf ho sakta hai.

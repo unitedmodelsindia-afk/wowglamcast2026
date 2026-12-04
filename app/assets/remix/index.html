@@ -1,0 +1,1472 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AK Song Generator - Remix Studio</title>
+    <link rel="stylesheet" href="hark.css" />
+    <link rel="stylesheet" href="hark-hero.css" />
+    <style>
+      .x-panel { background: var(--fill-tertiary); border-radius: var(--r-l); padding: 20px; display: grid; gap: 16px; }
+      .x-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+      .x-wave { width: 100%; height: 140px; display: block; border-radius: var(--r-s); background: var(--fill-primary-on); border: 1px solid var(--stroke-primary); cursor: pointer; }
+      .x-field { display: grid; gap: 6px; font: var(--type-label); color: var(--text-secondary); }
+      .x-field input[type="number"], .x-field select, .x-select {
+        font: var(--type-body); color: var(--text-primary); background: var(--fill-primary-on);
+        border: 1px solid var(--stroke-primary); border-radius: var(--r-s); min-height: var(--tap); padding: 0 12px;
+      }
+      .x-field input[type="file"] { font: var(--type-small); color: var(--text-primary); }
+      .x-range { width: 100%; min-height: var(--tap); accent-color: var(--fill-system-green); }
+      .x-time { font: var(--type-label); color: var(--text-secondary); font-variant-numeric: tabular-nums; margin-left: auto; }
+      .x-btn { cursor: pointer; min-height: var(--tap); padding-inline: 16px; }
+      .x-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+      .x-on { background: var(--fill-primary); color: var(--text-primary-on); border-color: var(--fill-primary); }
+      .x-inst { display: grid; gap: 10px; align-content: start; }
+      .x-inst h3 { display: flex; align-items: center; gap: 8px; }
+      .x-emoji { font-size: 28px; line-height: 1; }
+      .x-tips { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+      .x-tips li { font: var(--type-body); color: var(--text-primary); padding: 10px 14px; border-radius: var(--r-s);
+        background: var(--fill-primary-on); border-left: 4px solid var(--fill-system-green); }
+      .x-tips li.x-bad { border-left-color: var(--fill-system-red); }
+      .x-tips li b { color: var(--fill-system-green); }
+      .x-tips li.x-bad b { color: var(--fill-system-red); }
+      .x-tips li.x-warn { border-left-color: var(--fill-system-orange); }
+      .x-tips li.x-warn b { color: var(--fill-system-orange); }
+      .x-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; width: max-content; max-width: min(90vw, 520px);
+        background: var(--fill-primary); color: var(--text-primary-on); font: var(--type-small); padding: 12px 16px;
+        border-radius: var(--r-m); box-shadow: var(--hark-shadow); }
+      .x-status { font: var(--type-small); color: var(--text-secondary); }
+      .x-player { width: 100%; }
+      .x-help { font: var(--type-small); color: var(--text-secondary); margin: 0; }
+      .x-live { font: var(--type-label); color: var(--text-primary); margin: 16px 0 0; padding: 10px 14px; border-radius: var(--r-s);
+        background: var(--fill-primary-on); border: 1px solid var(--stroke-primary); border-left: 4px solid var(--fill-system-green); }
+      .x-panel .x-live { margin: 0; }
+      .x-tlrow { display: grid; grid-template-columns: 112px 1fr; gap: 8px; align-items: center; }
+      .x-tlname { font: var(--type-label); color: var(--text-secondary); overflow-wrap: anywhere; }
+      .x-tlgraph { width: 100%; height: 180px; display: block; border-radius: var(--r-s); background: var(--fill-primary-on); border: 1px solid var(--stroke-primary); cursor: pointer; }
+      .x-tlboard { display: grid; gap: 6px; position: relative; }
+      .x-track { position: relative; height: calc(var(--tap) + 10px); border-radius: var(--r-s); background: var(--fill-primary-on); border: 1px solid var(--stroke-secondary); overflow: hidden; }
+      .x-tlv { position: absolute; top: 0; bottom: 0; background: var(--fill-system-green); opacity: 0.14; pointer-events: none; }
+      .x-clip { position: absolute; top: 4px; bottom: 4px; min-width: 12px; border-radius: 8px; background: var(--fill-primary); color: var(--text-primary-on);
+        font: var(--type-caption); display: flex; align-items: center; padding-left: 8px; overflow: hidden; white-space: nowrap; cursor: grab; touch-action: none; user-select: none; }
+      .x-clipn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .x-clipx { margin-left: auto; flex: none; width: var(--tap); height: var(--tap); padding: 0; border: 0; background: none; color: inherit; font: var(--type-label); cursor: pointer; }
+      .x-cliph { flex: none; width: 12px; height: 100%; cursor: ew-resize; border-left: 2px solid var(--text-primary-on); opacity: 0.6; }
+      .x-pal { display: flex; flex-wrap: wrap; gap: 8px; }
+      .x-chipd { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--stroke-primary);
+        background: var(--fill-primary-on); color: var(--text-primary); font: var(--type-label); cursor: grab; touch-action: none; user-select: none; }
+      .x-ghost { position: fixed; z-index: 70; pointer-events: none; transform: translate(-50%, -50%); box-shadow: var(--hark-shadow); }
+      .x-tlph { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fill-system-orange); pointer-events: none; }
+      .x-lead { display: flex; align-items: center; gap: 8px; }
+      .x-msgs { display: flex; flex-direction: column; gap: 8px; max-height: 340px; min-height: 120px; overflow-y: auto; padding: 12px;
+        border-radius: var(--r-s); background: var(--fill-primary-on); border: 1px solid var(--stroke-primary); }
+      .x-msg { max-width: 85%; padding: 8px 12px; border-radius: var(--r-m); font: var(--type-body); white-space: pre-line; overflow-wrap: anywhere; }
+      .x-msg--me { align-self: flex-end; background: var(--fill-primary); color: var(--text-primary-on); }
+      .x-msg--ai { align-self: flex-start; background: var(--fill-tertiary); color: var(--text-primary); }
+      .x-chatf { display: flex; gap: 8px; }
+      .x-chatf input { flex: 1; min-width: 0; font: var(--type-body); color: var(--text-primary); background: var(--fill-primary-on);
+        border: 1px solid var(--stroke-primary); border-radius: var(--r-s); min-height: var(--tap); padding: 0 12px; }
+      .x-ve { display: grid; gap: 12px; }
+      .x-vescroll { flex: 1 1 220px; }
+      #veZo, #veZi { min-width: var(--tap); justify-content: center; }
+      .x-tlgraph.x-veon { height: 240px; cursor: crosshair; touch-action: none; }
+      .x-inst[hidden] { display: none; }
+      .x-opt { display: flex; align-items: center; gap: 8px; min-height: var(--tap); font: var(--type-small); color: var(--text-secondary); cursor: pointer; }
+      .x-opt input { width: 20px; height: 20px; accent-color: var(--fill-system-green); }
+    </style>
+  </head>
+  <body>
+    <div class="page" id="top">
+      <main class="main">
+        <section class="hero">
+          <div class="hero__copy">
+            <p class="hero__eyebrow">Browser studio · Web Audio</p>
+            <h1>AK Song Generator - Remix Studio</h1>
+            <p class="hero__sub">Gaana daalo, vocal alag karo, desi instruments lagao, aur WAV export karo.</p>
+          </div>
+        </section>
+
+        <section class="section" id="player" data-nav="Player">
+          <div class="head"><h2>Step 1 · Song Upload Karo ya Demo Song chalao.</h2>
+            <p class="head__sub">Step 1: Apna song (MP3/WAV) chuno ya Demo Song dabao. Waveform me song dikhega, kahin bhi click karke wahan se chalao.</p></div>
+          <div class="x-panel">
+            <div class="x-row">
+              <label class="x-field">Song Upload Karo (mp3/wav)
+                <input type="file" id="file" accept=".mp3,.wav,audio/mpeg,audio/wav,audio/*" />
+                <span class="x-help">Yahan dabao aur phone/computer se apna gaana chuno.</span>
+              </label>
+              <div class="x-field"><button class="btn x-btn" id="demo" type="button">🎵 Demo Song</button>
+                <span class="x-help">Song nahi hai? Ye dabao, ek sample gaana aa jayega.</span></div>
+            </div>
+            <canvas class="x-wave" id="wave" aria-label="Song waveform; click to seek"></canvas>
+            <p class="x-help">Waveform = song ki tasveer. Jahan click karoge, song wahin se bajega.</p>
+            <div class="x-row">
+              <button class="btn x-btn" id="play" type="button" disabled>▶ Play</button>
+              <button class="btn x-btn" id="pause" type="button" disabled>⏸ Pause</button>
+              <button class="btn x-btn" id="stop" type="button" disabled>⏹ Stop</button>
+              <span class="x-time" id="time">0:00 / 0:00</span>
+            </div>
+            <p class="x-help">Play = chalao. Pause = roko (wahin se phir chalega). Stop = band karke shuru par wapas.</p>
+            <p class="x-live" id="songName" aria-live="polite">Abhi koi song nahi</p>
+          </div>
+        </section>
+
+        <section class="section" id="separation" data-nav="Separation">
+          <div class="head"><h2>Step 2 · Vocal aur Music ko live alag karo.</h2>
+            <p class="head__sub">Yahan app aapke song ko 2 hisso me baant deta hai: Vocal (gaane wale ki awaaz) aur Original Music (purana background music). Jo rakhna hai ON rakho, jo hatana hai OFF karo.</p></div>
+          <div class="cards">
+            <div class="x-inst">
+              <h3><span class="x-emoji">🎤</span> Vocal</h3>
+              <button class="btn x-btn x-on" id="vocalTog" type="button">Vocal Rakho ✓</button>
+              <p class="x-help">ON = gaane wale ki awaaz sunai degi. OFF = awaaz hat jayegi (karaoke).</p>
+              <label class="x-field">Volume <input class="x-range" type="range" id="vocalVol" min="0" max="1.5" step="0.01" value="1" />
+                <span class="x-help">Slider aage = awaaz tez, peeche = dheemi.</span></label>
+            </div>
+            <div class="x-inst">
+              <h3><span class="x-emoji">🎼</span> Original Music</h3>
+              <button class="btn x-btn x-on" id="musicTog" type="button">Original Music HATAO</button>
+              <p class="x-help">RAKHO = purana music bajega. HATAO = purana music band, sirf vocal + aapke naye instruments.</p>
+              <label class="x-field">Volume <input class="x-range" type="range" id="musicVol" min="0" max="1.5" step="0.01" value="1" />
+                <span class="x-help">Slider aage = awaaz tez, peeche = dheemi.</span></label>
+            </div>
+          </div>
+          <p class="x-live" id="sepLive" aria-live="polite"></p>
+          <p class="fineprint">Note: Ye separation 100% perfect nahi hai, thodi music vocal me reh sakti hai. Stereo song best kaam karta hai.</p>
+        </section>
+
+        <section class="section" id="tempo" data-nav="Tempo">
+          <div class="head"><h2>Step 3 · BPM aur Key set karo.</h2>
+            <p class="head__sub">Step 3: BPM = song ki speed (beats per minute). Key = song ka sur. Naye instruments isi speed aur sur me bajenge taki song se match karein. Auto-detect dabao ya khud set karo.</p></div>
+          <div class="x-panel">
+            <div class="x-row">
+              <label class="x-field">BPM <input type="number" id="bpm" min="50" max="200" step="1" value="90" />
+                <span class="x-help">Number badlo: zyada = tez, kam = dheema.</span></label>
+              <div class="x-field"><button class="btn x-btn" id="detect" type="button" disabled>Auto-detect BPM</button>
+                <span class="x-help">Dabao, app khud song ki speed nikaal dega.</span></div>
+              <label class="x-field">Key <select id="key"></select>
+                <span class="x-help">Song ka sur chuno. Pata nahi? C major rehne do.</span></label>
+            </div>
+            <p class="x-status" id="detectMsg">Instruments isi BPM aur key pe chalenge. Chords: I–V–vi–IV.</p>
+            <p class="x-live" id="tempoLive" aria-live="polite"></p>
+          </div>
+        </section>
+
+        <section class="section" id="instruments" data-nav="Instruments">
+          <div class="head"><h2>Step 4 · 23 instruments, play karte waqt live Lagao ya Hatao.</h2>
+            <p class="head__sub">Step 4: 'Lagao' dabao = instrument song ke saath turant bajne lagega. 'Hatao' = band. Song chalte chalte try karo.</p></div>
+          <div class="x-field" style="margin-bottom: 16px"><button class="btn x-btn" id="autoMix" type="button" style="justify-self: start">🎚 Auto Mix</button>
+            <span class="x-help">Ek click me sab instruments ka volume balance + vocal thoda upar + awaaz phatne se bachata hai.</span></div>
+          <div class="x-pal" id="instFlt" role="group" aria-label="Instruments filter" style="margin-bottom: 16px">
+            <button class="btn x-btn x-on" type="button" data-flt="" aria-pressed="true">All</button>
+            <button class="btn x-btn" type="button" data-flt="indian" aria-pressed="false">Indian</button>
+            <button class="btn x-btn" type="button" data-flt="western" aria-pressed="false">Western</button>
+            <button class="btn x-btn" type="button" data-flt="electronic" aria-pressed="false">Electronic</button>
+            <button class="btn x-btn" type="button" data-flt="rhythm" aria-pressed="false">Rhythm</button>
+          </div>
+          <div class="cards" id="instCards"></div>
+          <p class="x-live" id="instLive" aria-live="polite"></p>
+        </section>
+
+        <section class="section" id="timeline" data-nav="Timeline">
+          <div class="head"><h2>Step 4B · Vocal Graph Timeline (drag &amp; drop)</h2>
+            <p class="head__sub">Song ki shakal yahan dikh rahi hai. Upar ke rang wale hisse = jahan gaana hai. Instrument ko kheench ke graph ke neeche jahan chahiye wahan chhodo. Sur-taal ki fikar mat karo, app khud match karega.</p></div>
+          <div class="x-panel">
+            <p class="x-live" id="tlSummary" aria-live="polite">Pehle song load karo, AI vocal dhoondh lega.</p>
+            <div class="x-row">
+              <label class="x-field">Vocal se kitne sec pehle music shuru ho?
+                <span class="x-lead"><input type="number" id="tlLead" min="0" max="30" step="0.5" value="2" style="width: 96px" />
+                  <button class="btn x-btn" id="tlAuto" type="button">🤖 AI Setup</button></span>
+                <span class="x-help">Step 4 me jo instruments ON hain, wo vocal se itne sec pehle shuru hoke song ke end tak bajenge.</span></label>
+            </div>
+            <div class="x-field">Instruments (kheencho)
+              <div class="x-pal" id="tlPal"></div>
+              <span class="x-help">Chip ko pakdo aur neeche timeline par chhodo. Clip ko kheench ke khiskao, right edge se lamba/chhota karo, × ya double-click se hatao.</span></div>
+            <div class="x-row"><button class="btn x-btn" id="veTog" type="button" aria-pressed="false">✏️ Vocal Edit</button>
+              <span class="x-help">Vocal ke kisi hisse (ek shabd, ek 'aa') ko lamba, chhota, sur upar-neeche ya tez-dheema karo.</span></div>
+            <div class="x-ve" id="vePanel" hidden>
+              <p class="x-help">Graph pe jis hisse ko badalna hai use mouse se select karo. Left/Right kheencho = awaaz lambi ya chhoti ('a' ko 'aaaa'). Upar wala handle = sur upar-neeche. Neeche wala = awaaz tez-dheemi. 'Suno' se pehle check karo, phir 'Lagao'.</p>
+              <div class="x-row">
+                <button class="btn x-btn" id="veZo" type="button" aria-label="Zoom out">−</button>
+                <button class="btn x-btn" id="veZi" type="button" aria-label="Zoom in">+</button>
+                <span class="x-help" id="veZl">Zoom 1x</span>
+                <label class="x-field x-vescroll">Graph khiskao <input class="x-range" type="range" id="veScroll" min="0" max="1000" value="0" disabled /></label>
+              </div>
+              <span class="x-help">Ctrl + mouse wheel = zoom, Shift + wheel = aage-peeche.</span>
+              <div class="x-row">
+                <button class="btn x-btn" id="veListen" type="button" disabled>🔊 Suno</button>
+                <button class="btn x-btn" id="veApply" type="button" disabled>✔ Lagao</button>
+                <button class="btn x-btn" id="veUndo" type="button" disabled>↩ Undo Edit</button>
+                <button class="btn x-btn" id="veOrig" type="button" disabled>⟲ Original Vocal Wapas</button>
+              </div>
+              <p class="x-live" id="veLive" aria-live="polite">Vocal Edit band hai.</p>
+            </div>
+            <div class="x-tlboard" id="tlBoard">
+              <div class="x-tlrow"><span class="x-tlname">🎤 Vocal graph</span><canvas class="x-tlgraph" id="tlGraph" aria-label="Vocal graph; click to seek"></canvas></div>
+              <div style="position: relative"><div id="tlLanes" class="x-tlboard"></div><div class="x-tlph" id="tlPh" hidden></div></div>
+            </div>
+            <p class="x-help" id="tlRegs"></p>
+            <p class="x-live" id="tlStatus" aria-live="polite"></p>
+          </div>
+        </section>
+
+        <section class="section" id="advice" data-nav="Advice">
+          <div class="head"><h2>Step 5 · Kya Lagao, Kya Hatao</h2>
+            <p class="head__sub">Step 5: Mood chuno. Green = ye lagao, achha lagega. Red = ye clash kar raha hai, hatao. Yellow = dhyan do.</p></div>
+          <div class="x-panel">
+            <div class="x-row">
+              <label class="x-field">Mood
+                <select id="mood"><option>Romantic</option><option>Punjabi</option><option>Lo-fi</option><option>EDM</option><option>Sufi</option></select>
+                <span class="x-help">Song ka mood chuno, neeche salah badal jayegi.</span>
+              </label>
+              <div class="x-field"><button class="btn x-btn" id="applyMood" type="button">Mood ke hisaab se lagao</button>
+                <span class="x-help">Ek click me us mood ke sahi instruments lag jayenge.</span></div>
+            </div>
+            <ul class="x-tips" id="tips"></ul>
+            <p class="x-live" id="adviceLive" aria-live="polite"></p>
+          </div>
+        </section>
+
+        <section class="section" id="producer" data-nav="AI Producer">
+          <div class="head"><h2>Step 5B · AI Producer + Chat</h2>
+            <p class="head__sub">Pehle khud setup karo ya AI ka version banao. Phir chat me likho jaise 'chorus me guitar rakho' ya 'dhol hatao', app turant badal dega.</p></div>
+          <div class="x-panel">
+            <div class="x-row">
+              <button class="btn x-btn" id="aiBuild" type="button">🤖 AI ka Version Banao</button>
+              <button class="btn x-btn" id="aiUndo" type="button" disabled>↩ Undo AI</button>
+            </div>
+            <p class="x-help">AI vocal ke hisse, BPM, key, Step 5 ka mood aur Step 4B ka lead-in dekh ke timeline par clips lagata hai, phir Auto Mix chalata hai.</p>
+            <ul class="x-tips" id="aiList"></ul>
+            <p class="x-live" id="aiLive" aria-live="polite">AI ne abhi kuch nahi lagaya.</p>
+            <div class="x-field">AI se baat karo
+              <div class="x-msgs" id="aiMsgs" role="log" aria-live="polite"></div>
+              <form class="x-chatf" id="aiForm"><input id="aiIn" type="text" autocomplete="off" placeholder="jaise: tabla 10 se 30 sec tak lagao" aria-label="Command likho" />
+                <button class="btn x-btn" type="submit">Send</button></form>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="export" data-nav="Export">
+          <div class="head"><h2>Step 6 · Remix ko WAV mein export karo.</h2>
+            <p class="head__sub">Step 6: Jo abhi sun rahe ho wahi poora song ek WAV file me ban jayega. Neeche player me suno ya Download dabao.</p></div>
+          <div class="x-panel">
+            <div class="x-field"><button class="btn x-btn" id="exportBtn" type="button" disabled style="justify-self: start">⬇ Export WAV</button>
+              <span class="x-help">Dabao aur thoda ruko, file ban rahi hogi (16-bit stereo).</span></div>
+            <p class="x-live" id="exportMsg" aria-live="polite">Pehle song load karo.</p>
+            <div id="exportOut" hidden>
+              <audio class="x-player" id="exportAudio" controls></audio>
+              <p class="x-help">Play karke suno; pasand aaye to Download dabao, file phone/computer me save ho jayegi.</p>
+              <div class="links"><a class="btn" id="exportLink" download="remix.wav">Download remix.wav</a></div>
+            </div>
+          </div>
+        </section>
+      </main>
+      <footer class="foot">
+        <p>Sab kuch aapke browser mein chalta hai; koi upload server pe nahi jaata.</p>
+        <span class="badge"><span class="hark-mark"></span><span>built by hark</span></span>
+      </footer>
+    </div>
+    <div class="x-toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <script src="hark.js"></script>
+    <script>
+      (function () {
+        var $ = function (id) { return document.getElementById(id); };
+        var ctx = null, buffer = null, live = null, master = null, instBus = null;
+        var playing = false, t0 = 0, offset = 0, schedTimer = null, nextStep = 0, nextTime = 0;
+        var NOTE = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+        var sep = { vocal: true, music: true, vocalVol: 1, musicVol: 1 };
+        var INST = [
+          { id: "tabla", name: "Tabla", emoji: "🪘", vol: 0.7, on: false, cat: "rhythm", f: "indian rhythm", d: "Desi taal, romantic/sufi songs ke liye." },
+          { id: "dhol", name: "Dhol", emoji: "🥁", vol: 0.7, on: false, cat: "rhythm", f: "indian rhythm", d: "Zordaar bhangra beat, Punjabi/shaadi songs ke liye." },
+          { id: "bansuri", name: "Bansuri flute", emoji: "🎶", vol: 0.5, on: false, cat: "lead", f: "indian", d: "Meethi flute ki dhun, romantic/bhakti songs ke liye." },
+          { id: "piano", name: "Piano chords", emoji: "🎹", vol: 0.6, on: false, cat: "harmonic", f: "western", d: "Soft chords, lo-fi/romantic songs ke liye." },
+          { id: "strings", name: "Strings pad", emoji: "🎻", vol: 0.5, on: false, cat: "pad", f: "western", d: "Peeche lambi mulayam awaaz, filmy/emotional songs ke liye." },
+          { id: "bass", name: "808 Bass", emoji: "🔊", vol: 0.7, on: false, cat: "bass", f: "electronic", d: "Gehra bhaari bass, EDM/rap/party songs ke liye." },
+          { id: "sitar", name: "Sitar", emoji: "🪕", vol: 0.5, on: false, cat: "melodic", f: "indian", d: "Classical tunak-tunak dhun, sufi/classical songs ke liye." },
+          { id: "harmonium", name: "Harmonium", emoji: "🪗", vol: 0.5, on: false, cat: "pad", f: "indian", d: "Lagatar chalta sur, qawwali/bhajan ke liye." },
+          { id: "guitar", name: "Acoustic Guitar", emoji: "🎸", vol: 0.6, on: false, cat: "harmonic", f: "western", d: "Halki strumming, unplugged/romantic songs ke liye." },
+          { id: "dholak", name: "Dholak", emoji: "🎊", vol: 0.65, on: false, cat: "rhythm", f: "indian rhythm", d: "Do muh wala folk drum, sangeet/shaadi wali chal." },
+          { id: "santoor", name: "Santoor", emoji: "✨", vol: 0.5, on: false, cat: "melodic", f: "indian", d: "Chamakti hammered dhun, Kashmiri/sufi feel ke liye." },
+          { id: "shehnai", name: "Shehnai", emoji: "🎺", vol: 0.45, on: false, cat: "lead", f: "indian", d: "Naak wali mangal dhun, baraat aur vidaai ke liye." },
+          { id: "rabab", name: "Rabab", emoji: "🎵", vol: 0.55, on: false, cat: "melodic", f: "indian", d: "Gehri neeche sur ki pluck, sufi/Afghani rang ke liye." },
+          { id: "violin", name: "Violin", emoji: "🎻", vol: 0.45, on: false, cat: "lead", f: "western", d: "Rula dene wali lambi dhun, sad/romantic songs ke liye." },
+          { id: "eguitar", name: "Electric Guitar", emoji: "⚡", vol: 0.5, on: false, cat: "harmonic", f: "western", d: "Distortion wale power chords, rock/josh wale songs ke liye." },
+          { id: "bassguitar", name: "Bass Guitar", emoji: "🔉", vol: 0.6, on: false, cat: "bass", f: "western", d: "Root aur fifth ki pluck, band wala groove." },
+          { id: "synthpad", name: "Synth Pad", emoji: "🌌", vol: 0.45, on: false, cat: "pad", f: "electronic", d: "Dheere uthti electronic chaadar, EDM/chill ke liye." },
+          { id: "edmdrums", name: "EDM Drums", emoji: "🎧", vol: 0.65, on: false, cat: "rhythm", f: "electronic rhythm", d: "Four-on-floor kick, club wala dhamaka." },
+          { id: "lofidrums", name: "Lo-fi Drums", emoji: "📻", vol: 0.6, on: false, cat: "rhythm", f: "electronic rhythm", d: "Dheema jhoomta beat, padhai/chill songs ke liye." },
+          { id: "claps", name: "Claps", emoji: "👏", vol: 0.55, on: false, cat: "rhythm", f: "electronic rhythm", d: "2 aur 4 pe taali, josh badhane ke liye." },
+          { id: "seeti", name: "Seeti / Whistle", emoji: "😗", vol: 0.45, on: false, cat: "lead", f: "indian", d: "Chhoti catchy seeti, hook yaad rehta hai." },
+          { id: "casio", name: "Casio Keyboard", emoji: "⌨️", vol: 0.45, on: false, cat: "lead", f: "indian electronic", d: "90s wala Casio tone, purane filmy/bhajan feel ke liye." },
+          { id: "cymbal", name: "Cymbal", emoji: "💥", vol: 0.5, on: false, cat: "fx", f: "western rhythm", o: {}, opt: [["ride", "Ride bhi bajao"], ["c8", "Crash har 8 bar (warna 4)"]], d: "Har section pe crash, chahe to ride bhi." }
+        ];
+        var songTitle = "";
+        function updLive() {
+          var on = INST.filter(function (i) { return i.on; }), am = autoMix ? " · Auto Mix ON" : "";
+          $("songName").textContent = buffer ? "Song load ho gaya: " + songTitle + ", " + fmt(buffer.duration) + (playing ? " · ▶ Chal raha hai" : " · ⏸ Ruka hua") : "Abhi koi song nahi";
+          $("sepLive").textContent = "Abhi aap sun rahe ho: Vocal " + (sep.vocal ? "✔" : "✘") + " + Original Music " + (sep.music ? "✔" : "✘") + " + " + on.length + " naye instruments";
+          $("tempoLive").textContent = "Instruments " + Math.round(bpm()) + " BPM, " + $("key").options[$("key").selectedIndex].text + " me bajenge.";
+          $("instLive").textContent = (on.length ? "Abhi baj rahe hain (" + on.length + "): " + on.map(function (i) { return i.name; }).join(", ") : "Abhi koi naya instrument nahi laga.") + am;
+        }
+        var autoMix = false;
+        var byId = {}; INST.forEach(function (i) { byId[i.id] = i; });
+
+        // ---------- setup ----------
+        NOTE.forEach(function (n, i) { $("key").add(new Option(n + " major", "M" + i)); });
+        NOTE.forEach(function (n, i) { $("key").add(new Option(n + " minor", "m" + i)); });
+        $("key").value = "M0";
+
+        function ensureCtx() {
+          if (!ctx) {
+            ctx = new (window.AudioContext || window.webkitAudioContext)();
+            master = makeMaster(ctx);
+            instBus = makeInstBus(ctx, master);
+          }
+          if (ctx.state === "suspended") ctx.resume();
+          return ctx;
+        }
+        document.addEventListener("click", function () { if (ctx && ctx.state === "suspended") ctx.resume(); });
+
+        // master: gain -> compressor -> trim (-1 dB) -> out
+        function setComp(m) {
+          var k = m._k, a = autoMix;
+          k.threshold.value = a ? -16 : 0; k.knee.value = a ? 8 : 0; k.ratio.value = a ? 6 : 1;
+          k.attack.value = 0.003; k.release.value = 0.25;
+          m.gain.value = a ? (INST.filter(function (i) { return i.on; }).length > 4 ? 0.7 : 0.8) : 0.9;
+        }
+        function makeMaster(c) {
+          var m = c.createGain(), k = c.createDynamicsCompressor(), o = c.createGain();
+          o.gain.value = 0.89; m.connect(k); k.connect(o); o.connect(c.destination); m._k = k; setComp(m);
+          return m;
+        }
+
+        function makeInstBus(c, dest) {
+          var bus = {};
+          INST.forEach(function (i) { var g = c.createGain(); g.gain.value = tlActive(i) ? i.vol : 0; g.connect(dest); bus[i.id] = g; });
+          return bus;
+        }
+
+        // ---------- separation graph (live + offline) ----------
+        function buildGraph(c, buf, dest) {
+          var src = c.createBufferSource(); src.buffer = buf;
+          var split = c.createChannelSplitter(2), mid = c.createGain(), side = c.createGain();
+          var lMid = c.createGain(), rMid = c.createGain(), lSide = c.createGain(), rSide = c.createGain();
+          lMid.gain.value = 0.5; rMid.gain.value = 0.5; lSide.gain.value = 0.5; rSide.gain.value = -0.5;
+          src.connect(split);
+          var rIdx = buf.numberOfChannels > 1 ? 1 : 0;
+          split.connect(lMid, 0); split.connect(rMid, rIdx); split.connect(lSide, 0); split.connect(rSide, rIdx);
+          lMid.connect(mid); rMid.connect(mid); lSide.connect(side); rSide.connect(side);
+          var hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 200; hp.Q.value = 0.7;
+          var lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 5000; lp.Q.value = 0.7;
+          var vocalGain = c.createGain();
+          mid.connect(hp); hp.connect(lp); lp.connect(vocalGain); vocalGain.connect(dest);
+          var low = c.createBiquadFilter(); low.type = "lowpass"; low.frequency.value = 180;
+          var musicGain = c.createGain();
+          mid.connect(low); low.connect(musicGain);
+          // side as stereo-ish: L gets +side, R gets -side
+          var merger = c.createChannelMerger(2), sideL = c.createGain(), sideR = c.createGain();
+          sideR.gain.value = -1; side.connect(sideL); side.connect(sideR);
+          sideL.connect(merger, 0, 0); sideR.connect(merger, 0, 1);
+          merger.connect(musicGain); musicGain.connect(dest);
+          var g = { src: src, vocalGain: vocalGain, musicGain: musicGain };
+          veHook(c, g, lp); applySep(g, true);
+          return g;
+        }
+        function applySep(g, instant) {
+          if (!g) return;
+          var v = sep.vocal ? sep.vocalVol : 0, m = sep.music ? sep.musicVol : 0;
+          if (instant || !ctx) { g.vocalGain.gain.value = v; g.musicGain.gain.value = m; return; }
+          g.vocalGain.gain.setTargetAtTime(v, ctx.currentTime, 0.03);
+          g.musicGain.gain.setTargetAtTime(m, ctx.currentTime, 0.03);
+        }
+
+        // ---------- music theory ----------
+        function keyInfo() {
+          var k = $("key").value, root = parseInt(k.slice(1), 10);
+          return { root: k[0] === "m" ? (root + 3) % 12 : root }; // minor uses its relative major's I-V-vi-IV
+        }
+        var PROG = [[0, 0], [7, 0], [9, 1], [5, 0]]; // semitone from key root, minor?
+        function chordFor(step) {
+          var p = PROG[Math.floor(step / 16) % 4], base = 48 + keyInfo().root + p[0];
+          if (base > 55) base -= 12;
+          return [base, base + (p[1] ? 3 : 4), base + 7];
+        }
+        function hz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+        function bpm() { var b = parseFloat($("bpm").value); return b >= 40 && b <= 240 ? b : 90; }
+
+        // ---------- synths ----------
+        var noiseCache = new WeakMap();
+        function noise(c) {
+          if (!noiseCache.has(c)) {
+            var b = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0);
+            for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+            noiseCache.set(c, b);
+          }
+          return noiseCache.get(c);
+        }
+        function env(c, t, a, peak, dec, dest) {
+          var g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(peak, t + a);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec);
+          g.connect(dest); return g;
+        }
+        function tone(c, dest, t, type, f0, f1, glide, a, peak, dec) {
+          var o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t);
+          if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + glide);
+          o.connect(env(c, t, a, peak, dec, dest)); o.start(t); o.stop(t + a + dec + 0.05);
+        }
+        function hit(c, dest, t, type, freq, q, peak, dec) {
+          var s = c.createBufferSource(); s.buffer = noise(c); s.loop = true;
+          var f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+          s.connect(f); f.connect(env(c, t, 0.002, peak, dec, dest)); s.start(t); s.stop(t + dec + 0.05);
+        }
+        // Karplus-Strong pluck, cached per sample rate + note
+        var ksCache = {};
+        function ks(c, m, dur, damp) {
+          var key = c.sampleRate + "|" + m + "|" + damp;
+          if (!ksCache[key]) {
+            var sr = c.sampleRate, N = Math.max(2, Math.round(sr / hz(m))), len = Math.floor(sr * dur), d = new Float32Array(len);
+            for (var i = 0; i < N; i++) d[i] = Math.random() * 2 - 1;
+            for (i = N; i < len; i++) d[i] = damp * 0.5 * (d[i - N] + d[i - N + 1]);
+            var b = c.createBuffer(1, len, sr); b.getChannelData(0).set(d); ksCache[key] = b;
+          }
+          return ksCache[key];
+        }
+        function pluck(c, dest, t, m, peak, damp, bend) {
+          var s = c.createBufferSource(); s.buffer = ks(c, m, 1.6, damp);
+          if (bend) { s.playbackRate.setValueAtTime(1, t + 0.08); s.playbackRate.linearRampToValueAtTime(Math.pow(2, bend / 12), t + 0.3); }
+          var g = c.createGain(); g.gain.value = peak; s.connect(g); g.connect(dest); s.start(t); s.stop(t + 1.6);
+        }
+        var SC = [0, 2, 4, 5, 7, 9, 11];
+        function scaleNote(k) { return 12 * Math.floor(k / 7) + SC[((k % 7) + 7) % 7]; }
+        function deg(s) { return [0, 4, 5, 3][Math.floor(Math.max(0, s) / 16) % 4]; } // chord degree of the bar (I-V-vi-IV)
+        function kn(k, base) { var r = keyInfo().root; return base + (r > 6 ? r - 12 : r) + scaleNote(k); }
+        // sustained lead voice: osc (+vibrato, +portamento from `from`) -> optional filter -> env
+        function lead(c, d, t, type, m, dur, a, peak, vf, va, ft, ff, fq, from) {
+          var o = c.createOscillator(), g = c.createGain(), f0 = hz(m); o.type = type;
+          if (from && from !== m) { o.frequency.setValueAtTime(hz(from), t); o.frequency.exponentialRampToValueAtTime(f0, t + 0.08); } else o.frequency.setValueAtTime(f0, t);
+          if (va) { var v = c.createOscillator(), vg = c.createGain(); v.frequency.value = vf; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f0 * va, t + Math.min(dur * 0.5, 0.3)); v.connect(vg); vg.connect(o.frequency); v.start(t); v.stop(t + dur + 0.1); }
+          g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.setValueAtTime(peak, t + Math.max(a, dur * 0.75)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          if (ft) { var f = c.createBiquadFilter(); f.type = ft; f.frequency.value = ff; f.Q.value = fq; o.connect(f); f.connect(g); } else o.connect(g);
+          g.connect(d); o.start(t); o.stop(t + dur + 0.1);
+        }
+        var dCurve = null;
+        function shaper(c) {
+          if (!dCurve) { dCurve = new Float32Array(1024); for (var i = 0; i < 1024; i++) dCurve[i] = Math.tanh((i / 511.5 - 1) * 6); }
+          var w = c.createWaveShaper(); w.curve = dCurve; w.oversample = "2x"; return w;
+        }
+        function clap(c, d, t, p) { [0, 0.01, 0.02].forEach(function (o) { hit(c, d, t + o, "bandpass", 1500, 1.2, p * 0.6, 0.02); }); hit(c, d, t + 0.03, "bandpass", 1500, 1.2, p, 0.15); }
+        var SYN = {
+          tabla: function (c, d, t, s) {
+            var x = s % 16;
+            if (x === 0 || x === 6 || x === 10) tone(c, d, t, "sine", 160, 85, 0.25, 0.003, 0.9, 0.35); // ge
+            if ([2, 4, 8, 12, 14].indexOf(x) >= 0) { tone(c, d, t, "sine", 520, 470, 0.08, 0.002, 0.45, 0.18); hit(c, d, t, "bandpass", 3500, 4, 0.2, 0.04); } // na
+            if (x === 7 || x === 15) tone(c, d, t, "triangle", 700, 640, 0.05, 0.002, 0.25, 0.08); // tin
+          },
+          dhol: function (c, d, t, s) {
+            var x = s % 16;
+            if (x === 0 || x === 6 || x === 8 || x === 14) tone(c, d, t, "sine", 110, 48, 0.3, 0.003, 1, 0.45);
+            if (x === 4 || x === 10 || x === 12) { hit(c, d, t, "bandpass", 1800, 1.5, 0.7, 0.09); tone(c, d, t, "triangle", 330, 260, 0.05, 0.002, 0.3, 0.08); }
+          },
+          bansuri: function (c, d, t, s, spb) {
+            if (s % 4 !== 0) return;
+            var ch = chordFor(s), pick = [0, 1, 2, 1, 2, 0, 1, 2][(s / 4) % 8], m = ch[pick] + 24, dur = spb * 0.95;
+            var o = c.createOscillator(), vib = c.createOscillator(), vg = c.createGain();
+            o.type = "sine"; o.frequency.value = hz(m); vib.frequency.value = 5.5; vg.gain.value = hz(m) * 0.012;
+            vib.connect(vg); vg.connect(o.frequency);
+            var g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(0.35, t + 0.08); g.gain.setValueAtTime(0.3, t + dur * 0.7);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + dur); g.connect(d);
+            o.connect(g); o.start(t); vib.start(t); o.stop(t + dur + 0.05); vib.stop(t + dur + 0.05);
+            hit(c, d, t, "bandpass", hz(m) * 2, 2, 0.06, dur * 0.5); // breath
+          },
+          piano: function (c, d, t, s) {
+            var x = s % 16; if (x !== 0 && x !== 8 && x !== 11) return;
+            chordFor(s).forEach(function (m) {
+              tone(c, d, t, "triangle", hz(m + 12), 0, 0, 0.004, 0.22, 1.4);
+              tone(c, d, t, "sine", hz(m + 24), 0, 0, 0.002, 0.06, 0.5);
+            });
+          },
+          strings: function (c, d, t, s, spb) {
+            if (s % 16 !== 0) return;
+            var dur = spb * 4, f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1400;
+            var g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(0.12, t + 0.5); g.gain.setValueAtTime(0.12, t + dur - 0.3);
+            g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.2); f.connect(g); g.connect(d);
+            chordFor(s).forEach(function (m) {
+              [-7, 7].forEach(function (det) {
+                var o = c.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz(m + 12); o.detune.value = det;
+                o.connect(f); o.start(t); o.stop(t + dur + 0.3);
+              });
+            });
+          },
+          bass: function (c, d, t, s) {
+            var x = s % 16; if (x !== 0 && x !== 6 && x !== 10) return;
+            var r = chordFor(s)[0] - 12;
+            tone(c, d, t, "sine", hz(r) * 1.6, hz(r), 0.06, 0.004, 0.95, 0.65);
+          },
+          sitar: function (c, d, t, s) {
+            var x = s % 16, pat = { 0: 0, 3: 2, 6: 4, 8: 3, 10: 2, 12: 1, 14: 0 };
+            if (!(x in pat)) return;
+            var deg = [0, 4, 5, 3][Math.floor(s / 16) % 4], m = 60 + keyInfo().root + scaleNote(deg + pat[x]);
+            var f = c.createBiquadFilter(); f.type = "peaking"; f.frequency.value = 2800; f.gain.value = 9; f.Q.value = 1.5; f.connect(d);
+            pluck(c, f, t, m, 0.45, 0.998, x === 8 ? 1 : 0); // meend on beat 3
+          },
+          harmonium: function (c, d, t, s, spb) {
+            if (s % 16 !== 0) return;
+            var dur = spb * 4, f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1800;
+            var g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(0.05, t + 0.15); g.gain.setValueAtTime(0.05, t + dur - 0.1);
+            g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.05); f.connect(g); g.connect(d);
+            chordFor(s).forEach(function (m) {
+              [["square", -6], ["sawtooth", 6]].forEach(function (v) {
+                var o = c.createOscillator(); o.type = v[0]; o.frequency.value = hz(m + 12); o.detune.value = v[1];
+                o.connect(f); o.start(t); o.stop(t + dur + 0.1);
+              });
+            });
+          },
+          guitar: function (c, d, t, s) {
+            if (s % 4 !== 0) return;
+            var ch = chordFor(s), v = [ch[0], ch[1], ch[2], ch[0] + 12, ch[1] + 12, ch[2] + 12], down = (s / 4) % 2 === 0;
+            if (!down) v = v.slice(2).reverse();
+            v.forEach(function (m, k) { pluck(c, d, t + k * 0.012, m, down ? 0.22 : 0.13, 0.994); });
+          },
+          dholak: function (c, d, t, s) {
+            var x = s % 8;
+            if (x === 0 || x === 3) tone(c, d, t, "sine", 150, 95, 0.15, 0.002, 0.85, 0.28); // dagga
+            if (x === 2 || x === 6) { tone(c, d, t, "triangle", 620, 560, 0.04, 0.002, 0.4, 0.09); hit(c, d, t, "bandpass", 2600, 3, 0.3, 0.05); }
+            if (x === 5 || x === 7) hit(c, d, t, "highpass", 4000, 1, 0.15, 0.03);
+          },
+          santoor: function (c, d, t, s) {
+            if (s % 2) return;
+            var ch = chordFor(s), n = ch.concat(ch.map(function (m) { return m + 12; })), m = n[[0, 1, 2, 3, 4, 5, 4, 2][(s / 2) % 8]] + 24;
+            pluck(c, d, t, m, 0.3, 0.985); tone(c, d, t, "triangle", hz(m), 0, 0, 0.002, 0.07, 0.35);
+          },
+          shehnai: function (c, d, t, s, spb) {
+            if (s % 4) return; var o = [0, 1, 2, 1, 0, -1, 0, null][(s / 4) % 8]; if (o === null) return;
+            lead(c, d, t, "sawtooth", kn(deg(s) + o, 72), spb * 0.95, 0.05, 0.2, 6, 0.015, "bandpass", 1200, 1.5);
+          },
+          rabab: function (c, d, t, s) {
+            var o = { 0: 0, 2: 2, 4: 4, 7: 2, 8: 0, 10: 4, 12: 7, 14: 4 }[s % 16]; if (o === undefined) return;
+            var f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1200; f.connect(d);
+            pluck(c, f, t, kn(deg(s) + o, 48), 0.55, 0.996);
+          },
+          violin: function (c, d, t, s, spb) {
+            if (s % 8) return; var O = [2, 1, 4, 3, 2, 0, 4, 2], k = (s / 8) % 8;
+            lead(c, d, t, "sawtooth", kn(deg(s) + O[k], 72), spb * 2.05, 0.3, 0.1, 5.5, 0.008, "lowpass", 3000, 0.7, kn(deg(s - 8) + O[(k + 7) % 8], 72));
+          },
+          eguitar: function (c, d, t, s, spb) {
+            if (s % 2) return;
+            var x = s % 16, lg = x === 0 || x === 6, dur = lg ? spb * 1.4 : spb * 0.22, r = chordFor(s)[0] - 12;
+            var pre = c.createGain(), w = shaper(c), f = c.createBiquadFilter(); pre.gain.value = 0.4; f.type = "lowpass"; f.frequency.value = 3200;
+            pre.connect(w); w.connect(f); f.connect(env(c, t, 0.004, lg ? 0.16 : 0.09, dur, d));
+            [r, r + 7, r + 12].forEach(function (m) { var o = c.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz(m); o.connect(pre); o.start(t); o.stop(t + dur + 0.05); });
+          },
+          bassguitar: function (c, d, t, s) {
+            var o = { 0: 0, 6: 0, 8: 7, 12: 0, 14: 7 }[s % 16]; if (o === undefined) return;
+            var m = chordFor(s)[0] - 12 + o, f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 900; f.connect(d);
+            pluck(c, f, t, m, 0.7, 0.997); tone(c, d, t, "sine", hz(m), 0, 0, 0.005, 0.3, 0.4);
+          },
+          synthpad: function (c, d, t, s, spb) {
+            if (s % 16) return;
+            var dur = spb * 4, f = c.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 900; f.Q.value = 2;
+            var g = c.createGain(); g.gain.setValueAtTime(0.0001, t);
+            g.gain.linearRampToValueAtTime(0.07, t + Math.min(0.9, dur * 0.4)); g.gain.setValueAtTime(0.07, t + dur - 0.3);
+            g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.3); f.connect(g); g.connect(d);
+            chordFor(s).forEach(function (m) {
+              [-12, 0, 12].forEach(function (det) {
+                var o = c.createOscillator(); o.type = "sawtooth"; o.frequency.value = hz(m + 12); o.detune.value = det;
+                o.connect(f); o.start(t); o.stop(t + dur + 0.4);
+              });
+            });
+          },
+          edmdrums: function (c, d, t, s) {
+            var x = s % 16;
+            if (x % 4 === 0) tone(c, d, t, "sine", 150, 45, 0.12, 0.002, 1, 0.35);
+            if (x === 4 || x === 12) clap(c, d, t, 0.5);
+            if (x % 4 === 2) hit(c, d, t, "highpass", 8000, 0.7, 0.3, 0.05);
+          },
+          lofidrums: function (c, d, t, s, spb) {
+            var x = s % 16; if (x % 2) return;
+            var f = c.createBiquadFilter(), tt = t + (x % 4 === 2 ? spb * 0.08 : 0); f.type = "lowpass"; f.frequency.value = 1600; f.connect(d);
+            if (x === 0 || x === 10) tone(c, f, tt, "sine", 110, 50, 0.12, 0.004, 0.75, 0.3);
+            if (x === 4 || x === 12) { hit(c, f, tt, "bandpass", 1800, 0.8, 0.35, 0.16); tone(c, f, tt, "triangle", 200, 180, 0.05, 0.002, 0.2, 0.1); }
+            hit(c, f, tt, "highpass", 6000, 0.7, 0.08, 0.04);
+          },
+          claps: function (c, d, t, s) { if (s % 16 === 4 || s % 16 === 12) clap(c, d, t, 0.7); },
+          seeti: function (c, d, t, s, spb) {
+            if (s % 2) return; var P = [4, null, 4, 5, 4, null, 2, null, 3, null, 3, 4, 3, null, 1, null], k = (s / 2) % 16;
+            if (P[k] === null) return; var j = 1; while (P[(k + 16 - j) % 16] === null) j++;
+            var m = kn(deg(s) + P[k], 84);
+            lead(c, d, t, "sine", m, spb * 0.45, 0.02, 0.22, 5, 0.006, null, 0, 0, kn(deg(s - 2 * j) + P[(k + 16 - j) % 16], 84));
+            hit(c, d, t, "bandpass", hz(m), 3, 0.03, spb * 0.3); // saans
+          },
+          casio: function (c, d, t, s, spb) {
+            var x = s % 16, P = [0, 2, 4, 2, 5, 4, 2, null, 4, 5, 4, 2, 1, 2, 0, null], o = s % 2 ? null : P[(s / 2) % 16];
+            if (o !== null) lead(c, d, t, "square", kn(deg(s) + o, 72), spb * 0.42, 0.01, 0.08, 5, 0.004, "lowpass", 2800, 0.7);
+            if (x % 4 === 0) hit(c, d, t, "highpass", 7000, 1, 0.06, 0.03); // auto-rhythm tick
+            if (x === 0 || x === 8) tone(c, d, t, "square", hz(chordFor(s)[0] - 12), 0, 0, 0.003, 0.06, 0.15);
+            if (x === 4 || x === 12) chordFor(s).forEach(function (m) { tone(c, d, t, "square", hz(m + 12), 0, 0, 0.003, 0.025, 0.12); });
+          },
+          cymbal: function (c, d, t, s) {
+            var o = byId.cymbal.o;
+            if (s % (o.c8 ? 128 : 64) === 0) hit(c, d, t, "highpass", 6000, 0.5, 0.5, 2.2); // crash
+            if (o.ride && s % 4 === 0) { hit(c, d, t, "highpass", 7000, 1, 0.12, 0.35); tone(c, d, t, "square", 5400, 0, 0, 0.001, 0.015, 0.3); }
+          }
+        };
+        function scheduleStep(c, bus, s, t, spb, offline) {
+          INST.forEach(function (i) { if (tlPlays(i, t)) SYN[i.id](c, bus[i.id], t, s, spb); }); // t = song time (export)
+        }
+
+        // ---------- live scheduler ----------
+        function scheduler() {
+          var spb = 60 / bpm(), six = spb / 4;
+          while (nextTime < ctx.currentTime + 0.12) {
+            if (nextTime >= ctx.currentTime - 0.01) INST.forEach(function (i) { if (tlPlays(i, nextStep * six)) SYN[i.id](ctx, instBus[i.id], nextTime, nextStep, spb); });
+            nextStep++; nextTime += six;
+          }
+        }
+        function startScheduler() {
+          var six = 60 / bpm() / 4;
+          nextStep = Math.ceil(offset / six - 1e-6);
+          nextTime = t0 + nextStep * six - offset;
+          clearInterval(schedTimer); schedTimer = setInterval(scheduler, 25); scheduler();
+        }
+        $("bpm").addEventListener("change", function () { if (playing) { offset = pos(); stopSource(); startPlay(); } updLive(); });
+        $("bpm").addEventListener("input", function () { updLive(); });
+        $("key").addEventListener("change", function () { updLive(); });
+
+        // ---------- transport ----------
+        function pos() { return playing ? Math.min(buffer.duration, ctx.currentTime - t0 + offset) : offset; }
+        function startPlay() {
+          ensureCtx();
+          live = buildGraph(ctx, buffer, master);
+          t0 = ctx.currentTime + 0.05;
+          live.src.start(t0, offset);
+          var me = live;
+          live.src.onended = function () { if (live === me && playing) { stopSource(); offset = 0; setBtns(); } };
+          playing = true; startScheduler(); setBtns(); requestAnimationFrame(tick);
+        }
+        function stopSource() {
+          playing = false; clearInterval(schedTimer);
+          if (live) { try { live.src.stop(); } catch (e) {} live.src.disconnect(); live = null; }
+        }
+        $("play").onclick = function () { if (buffer && !playing) startPlay(); };
+        $("pause").onclick = function () { if (playing) { offset = pos(); stopSource(); setBtns(); draw(); } };
+        $("stop").onclick = function () { stopSource(); offset = 0; setBtns(); draw(); };
+        function setBtns() {
+          $("play").disabled = !buffer || playing; $("pause").disabled = !playing; $("stop").disabled = !buffer;
+          $("detect").disabled = !buffer; $("exportBtn").disabled = !buffer;
+          $("play").classList.toggle("x-on", playing); updLive();
+        }
+        function fmt(s) { s = Math.max(0, s); return Math.floor(s / 60) + ":" + ("0" + Math.floor(s % 60)).slice(-2); }
+
+        // ---------- waveform ----------
+        var peaks = null, cv = $("wave");
+        function computePeaks() {
+          var w = 1200, L = buffer.getChannelData(0), R = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : L;
+          var step = Math.max(1, Math.floor(L.length / w)); peaks = new Float32Array(w);
+          for (var i = 0; i < w; i++) {
+            var mx = 0;
+            for (var j = i * step, e = Math.min(L.length, j + step); j < e; j += 4) { var v = Math.abs(L[j] + R[j]) / 2; if (v > mx) mx = v; }
+            peaks[i] = mx;
+          }
+        }
+        function draw() {
+          tlDraw();
+          var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+          if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+          var g = cv.getContext("2d"), cs = getComputedStyle(document.documentElement);
+          g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+          if (!peaks) {
+            g.fillStyle = cs.getPropertyValue("--text-secondary"); g.font = "14px Geist, sans-serif";
+            g.fillText("Waveform yahan dikhega", 16, H / 2 + 5); $("time").textContent = "0:00 / 0:00"; return;
+          }
+          var p = pos() / buffer.duration, max = 0.0001;
+          for (var k = 0; k < peaks.length; k++) if (peaks[k] > max) max = peaks[k];
+          var ink = cs.getPropertyValue("--text-primary"), dim = cs.getPropertyValue("--text-secondary");
+          for (var x = 0; x < W; x++) {
+            var v = peaks[Math.floor((x / W) * peaks.length)] / max, h = Math.max(1, v * (H * 0.45));
+            g.fillStyle = x / W < p ? ink : dim; g.globalAlpha = x / W < p ? 1 : 0.45;
+            g.fillRect(x, H / 2 - h, 1, h * 2);
+          }
+          g.globalAlpha = 1; g.fillStyle = cs.getPropertyValue("--fill-system-orange");
+          g.fillRect(Math.round(p * W) - 1, 0, 2, H);
+          $("time").textContent = fmt(pos()) + " / " + fmt(buffer.duration);
+        }
+        function tick() { draw(); if (playing) requestAnimationFrame(tick); }
+        cv.addEventListener("click", function (e) {
+          if (!buffer) return;
+          var r = cv.getBoundingClientRect(), was = playing;
+          stopSource(); offset = ((e.clientX - r.left) / r.width) * buffer.duration;
+          if (was) startPlay(); else { setBtns(); draw(); }
+        });
+        window.addEventListener("resize", draw);
+
+        function loadBuffer(buf, name) {
+          stopSource(); buffer = buf; offset = 0; songTitle = name; veReset(buf); computePeaks(); tlAnalyze(); setBtns(); draw();
+          $("exportMsg").textContent = "Ready. Export dabao.";
+        }
+
+        // ---------- upload ----------
+        $("file").addEventListener("change", function (e) {
+          var f = e.target.files[0]; if (!f) return;
+          ensureCtx(); $("songName").textContent = "Load ho raha hai…";
+          f.arrayBuffer().then(function (ab) { return ctx.decodeAudioData(ab); })
+            .then(function (b) { loadBuffer(b, f.name); detectBpm(); })
+            .catch(function () { $("songName").textContent = "Ye file decode nahi hui. mp3 ya wav try karo."; });
+        });
+
+        // ---------- demo song: 90 BPM, C major, 8 bars ----------
+        $("demo").onclick = function () {
+          ensureCtx();
+          var sr = ctx.sampleRate, spb = 60 / 90, len = Math.floor(spb * 32 * sr) + sr;
+          var b = ctx.createBuffer(2, len, sr), L = b.getChannelData(0), R = b.getChannelData(1);
+          var mel = [64, 67, 69, 67, 62, 64, 67, 71, 72, 69, 67, 64, 65, 69, 67, 64, 64, 67, 72, 71, 67, 71, 74, 72, 69, 72, 76, 74, 72, 69, 65, 64];
+          var chords = [[48, 52, 55], [43, 47, 50], [45, 48, 52], [41, 45, 48]];
+          for (var n = 0; n < 32; n++) {
+            var st = Math.floor(n * spb * sr), dur = Math.floor(spb * 0.95 * sr), f = hz(mel[n]), ph = 0;
+            for (var i = 0; i < dur && st + i < len; i++) {
+              var t = i / sr, vib = 1 + 0.006 * Math.sin(2 * Math.PI * 5.5 * t) * Math.min(1, t * 4);
+              ph += (2 * Math.PI * f * vib) / sr;
+              var a = Math.min(1, t * 30) * Math.exp(-t * 1.6) * 0.32, s = (Math.sin(ph) + 0.25 * Math.sin(2 * ph)) * a;
+              L[st + i] += s; R[st + i] += s; // centered vocal-like melody
+            }
+          }
+          for (var bar = 0; bar < 8; bar++) {
+            var ch = chords[bar % 4], bst = Math.floor(bar * 4 * spb * sr), bl = Math.floor(4 * spb * sr);
+            ch.forEach(function (m, k) {
+              var pan = [-0.85, 0.85, -0.3][k], gl = Math.cos((pan + 1) * Math.PI / 4), gr = Math.sin((pan + 1) * Math.PI / 4), fr = hz(m + 12);
+              for (var i = 0; i < bl && bst + i < len; i++) {
+                var t = i / sr, a = Math.min(1, t * 6) * Math.min(1, (bl - i) / (sr * 0.2)) * 0.09;
+                var s = (Math.sin(2 * Math.PI * fr * t) + 0.3 * Math.sin(4 * Math.PI * fr * t)) * a;
+                L[bst + i] += s * gl; R[bst + i] += s * gr;
+              }
+            });
+            var bf = hz(ch[0] - 12);
+            for (var bt = 0; bt < 4; bt++) { // centered low bass on each beat
+              var s0 = bst + Math.floor(bt * spb * sr);
+              for (var i = 0; i < spb * sr * 0.9 && s0 + i < len; i++) {
+                var t = i / sr, v = Math.sin(2 * Math.PI * bf * t) * Math.exp(-t * 3) * 0.28;
+                L[s0 + i] += v; R[s0 + i] += v;
+              }
+            }
+          }
+          $("bpm").value = 90; $("key").value = "M0";
+          loadBuffer(b, "Demo Song (90 BPM, C major)");
+          $("detectMsg").textContent = "Demo: 90 BPM, C major set ho gaya.";
+        };
+
+        // ---------- BPM auto-detect: energy-flux autocorrelation ----------
+        function detectBpm() {
+          if (!buffer) return;
+          var sr = buffer.sampleRate, hop = 512, d = buffer.getChannelData(0);
+          var n = Math.min(d.length, sr * 40), frames = Math.floor(n / hop), en = new Float32Array(frames);
+          for (var i = 0; i < frames; i++) { var e = 0; for (var j = 0; j < hop; j++) { var v = d[i * hop + j]; e += v * v; } en[i] = Math.sqrt(e / hop); }
+          var on = new Float32Array(frames);
+          for (i = 1; i < frames; i++) on[i] = Math.max(0, en[i] - en[i - 1]);
+          var fr = sr / hop, best = 0, bestLag = 0;
+          for (var bp = 60; bp <= 180; bp += 0.5) {
+            var lag = (60 * fr) / bp, l0 = Math.floor(lag), w = lag - l0, sum = 0;
+            for (i = 0; i + l0 + 1 < frames; i++) sum += on[i] * (on[i + l0] * (1 - w) + on[i + l0 + 1] * w);
+            sum *= 1 + 0.15 * Math.exp(-Math.pow((bp - 100) / 40, 2)); // mild preference for common tempos
+            if (sum > best) { best = sum; bestLag = bp; }
+          }
+          if (bestLag) { $("bpm").value = Math.round(bestLag); $("detectMsg").textContent = "Auto-detect: ~" + Math.round(bestLag) + " BPM (galat lage to khud badlo)."; }
+          if (playing) { offset = pos(); stopSource(); startPlay(); }
+          updLive();
+        }
+        $("detect").onclick = detectBpm;
+
+        // ---------- separation controls ----------
+        $("vocalTog").onclick = function () {
+          sep.vocal = !sep.vocal; this.textContent = sep.vocal ? "Vocal Rakho ✓" : "Vocal Hata diya ✗";
+          this.classList.toggle("x-on", sep.vocal); applySep(live); renderTips();
+        };
+        $("musicTog").onclick = function () {
+          sep.music = !sep.music; this.textContent = sep.music ? "Original Music HATAO" : "Original Music RAKHO";
+          this.classList.toggle("x-on", sep.music); applySep(live); renderTips();
+        };
+        $("vocalVol").oninput = function () { sep.vocalVol = +this.value; applySep(live); renderTips(); };
+        $("musicVol").oninput = function () { sep.musicVol = +this.value; applySep(live); };
+
+        // ---------- instrument cards ----------
+        $("instCards").innerHTML = INST.map(function (i) {
+          return '<div class="x-inst" data-f="' + i.f + '"><h3><span class="x-emoji" aria-hidden="true">' + i.emoji + "</span> " + i.name + "</h3>" +
+            '<p class="x-help">' + i.d + "</p>" +
+            '<button class="btn x-btn" type="button" data-inst="' + i.id + '">Lagao</button>' +
+            '<label class="x-field">Volume <input class="x-range" type="range" min="0" max="1" step="0.01" value="' + i.vol + '" data-vol="' + i.id + '" />' +
+            '<span class="x-help">Slider aage = awaaz tez, peeche = dheemi.</span></label>' +
+            (i.opt || []).map(function (o) { return '<label class="x-opt"><input type="checkbox" data-opt="' + i.id + "|" + o[0] + '" /> ' + o[1] + "</label>"; }).join("") + "</div>";
+        }).join("");
+        $("instCards").addEventListener("change", function (e) {
+          var o = e.target.getAttribute("data-opt"); if (!o) return; o = o.split("|"); byId[o[0]].o[o[1]] = e.target.checked;
+        });
+        $("instFlt").addEventListener("click", function (e) {
+          var b = e.target.closest("[data-flt]"); if (!b) return; var f = b.getAttribute("data-flt");
+          this.querySelectorAll("[data-flt]").forEach(function (x) { x.classList.toggle("x-on", x === b); x.setAttribute("aria-pressed", x === b); });
+          $("instCards").querySelectorAll(".x-inst").forEach(function (el) { el.hidden = !!f && el.getAttribute("data-f").split(" ").indexOf(f) < 0; });
+        });
+        function setInst(id, on) {
+          var i = byId[id]; i.on = on;
+          var b = document.querySelector('[data-inst="' + id + '"]');
+          b.textContent = on ? "Hatao" : "Lagao"; b.classList.toggle("x-on", on);
+          if (instBus) instBus[id].gain.setTargetAtTime(tlActive(i) ? i.vol : 0, ctx.currentTime, 0.02);
+        }
+        $("instCards").addEventListener("click", function (e) {
+          var b = e.target.closest("[data-inst]"); if (!b) return;
+          ensureCtx(); var id = b.getAttribute("data-inst"); setInst(id, !byId[id].on); renderTips();
+        });
+        $("instCards").addEventListener("input", function (e) {
+          var id = e.target.getAttribute("data-vol"); if (!id) return;
+          byId[id].vol = +e.target.value;
+          if (instBus && tlActive(byId[id])) instBus[id].gain.setTargetAtTime(byId[id].vol, ctx.currentTime, 0.02);
+          renderTips();
+        });
+
+        // ---------- auto mix ----------
+        var toastT;
+        function toast(msg) {
+          var el = $("toast"); el.textContent = msg; el.hidden = false;
+          clearTimeout(toastT); toastT = setTimeout(function () { el.hidden = true; }, 5000);
+        }
+        var MIXV = { rhythm: 0.6, bass: 0.55, pad: 0.4, harmonic: 0.45, fx: 0.4 }; // by i.cat; melodic/lead depend on vocal
+        $("autoMix").onclick = function () {
+          ensureCtx(); var ch = [], pct = function (v) { return Math.round(v * 100) + "%"; };
+          INST.forEach(function (i) {
+            var v = MIXV[i.cat] || (sep.vocal ? 0.35 : 0.55);
+            if (Math.abs(v - i.vol) > 0.005) ch.push(i.name + " " + pct(i.vol) + "→" + pct(v));
+            i.vol = v; document.querySelector('[data-vol="' + i.id + '"]').value = v; setInst(i.id, i.on);
+          });
+          if (sep.vocal) {
+            var nv = Math.min(1.5, Math.max(1.15, sep.vocalVol));
+            if (nv !== sep.vocalVol) ch.push("Vocal " + pct(sep.vocalVol) + "→" + pct(nv));
+            sep.vocalVol = nv; $("vocalVol").value = nv; applySep(live);
+          }
+          if (!autoMix) ch.push("Master Compressor ON");
+          autoMix = true; setComp(master); this.classList.add("x-on"); renderTips();
+          toast("🎚 Auto Mix ho gaya! " + (ch.length ? "Badla: " + ch.join(", ") + "." : "Sab pehle se balanced tha.") + " Output clipping se neeche rakha.");
+        };
+
+        // ---------- advice ----------
+        var MOODS = {
+          Romantic: { add: ["guitar", "bansuri", "strings", "violin"], tips: ["Acoustic Guitar, Bansuri aur Strings pad lagao: soft aur emotional feel.", "Violin halka rakho, vocal ke gaps me lambi dhun achhi lagti hai.", "Dhol, EDM Drums aur 808 Bass hatao, romance mein heavy beat nahi chahiye.", "BPM 70–90 ke beech best lagta hai."] },
+          Punjabi: { add: ["dhol", "bass", "tabla", "claps"], tips: ["Dhol lagao: bhangra ki jaan wahi hai. Claps 2 aur 4 pe josh badhate hain.", "808 Bass halka rakho aur Tabla se desi touch do.", "Shaadi feel chahiye to Dholak + Shehnai try karo.", "Strings pad hatao; BPM 95–110 try karo."] },
+          "Lo-fi": { add: ["piano", "guitar", "lofidrums", "strings"], tips: ["Piano chords + Acoustic Guitar + Lo-fi Drums lagao: chill vibe.", "Strings pad neeche rakho, background warmth ke liye.", "Purani yaadon wala rang chahiye to Casio Keyboard dheema lagao.", "Dhol aur EDM Drums hatao; BPM 70–85 rakho."] },
+          EDM: { add: ["bass", "piano", "synthpad", "edmdrums", "cymbal"], tips: ["808 Bass, Synth Pad aur EDM Drums lagao: drop ke liye energy.", "Piano chords se hook banao, Seeti se catchy tune do.", "Cymbal crash har 4 ya 8 bar pe section ko khol deta hai.", "Tabla, Dholak aur Bansuri hatao; BPM 120–128 set karo."] },
+          Sufi: { add: ["harmonium", "tabla", "sitar", "rabab"], tips: ["Harmonium drone + Tabla lagao: qawwali wali feel.", "Sitar aur Rabab se melody ko rooh do, vocal ke neeche rakho.", "Santoor ki halki chamak intro me achhi lagti hai.", "Piano aur Electric Guitar hatao; BPM 80–100 rakho."] }
+        };
+        function renderTips() {
+          var m = MOODS[$("mood").value], html = m.tips.map(function (t) { return "<li><b>✓ Lagao:</b> " + t + "</li>"; });
+          var bad = [];
+          if (byId.bass.on && byId.dhol.on) bad.push("808 Bass aur Dhol dono ON hain: low-end clash hoga. Ek hatao ya volume kam karo.");
+          if (byId.bansuri.on && byId.bansuri.vol > 0.6 && sep.vocal && sep.vocalVol > 0)
+            bad.push("Bansuri bahut loud hai aur Vocal ON hai: dono same range mein ladenge. Bansuri volume 60% se neeche karo.");
+          if (byId.piano.on && byId.harmonium.on) bad.push("Piano aur Harmonium dono ON: chords clash, ek hatao.");
+          if (byId.dholak.on && byId.edmdrums.on) bad.push("Dholak aur EDM Drums dono ON: desi aur club beat aapas me ladenge. Ek hatao.");
+          if (byId.bassguitar.on && byId.bass.on) bad.push("Bass Guitar aur 808 Bass dono ON: do bass = bhaari kichad. Ek hatao.");
+          if (byId.eguitar.on && byId.guitar.on) bad.push("Electric aur Acoustic Guitar ek saath ON: same range me takraav. Ek hatao ya alag hisso me lagao.");
+          var vOn = sep.vocal && sep.vocalVol > 0, warn = [["sitar", 0.5], ["shehnai", 0.5], ["violin", 0.5], ["seeti", 0.5], ["casio", 0.5]].filter(function (w) { return vOn && byId[w[0]].on && byId[w[0]].vol > w[1]; })
+            .map(function (w) { var n = byId[w[0]].name; return '<li class="x-warn"><b>⚠ Dhyan do:</b> ' + n + " loud hai aur Vocal ON hai, lead vocal dab jayega. " + n + " 50% se neeche karo ya Auto Mix dabao.</li>"; });
+          html = bad.map(function (t) { return '<li class="x-bad"><b>⚠ Hatao:</b> ' + t + "</li>"; }).concat(warn, html);
+          $("tips").innerHTML = html.join("");
+          $("adviceLive").textContent = "Mood: " + $("mood").value + " · " + (bad.length || warn.length
+            ? bad.length + " clash (red), " + warn.length + " dhyan do (yellow). Upar dekh ke theek karo."
+            : "Koi clash nahi, sab theek hai ✔");
+          updLive();
+        }
+        $("mood").onchange = renderTips;
+        $("applyMood").onclick = function () {
+          ensureCtx(); var m = MOODS[$("mood").value];
+          INST.forEach(function (i) { setInst(i.id, m.add.indexOf(i.id) >= 0); });
+          renderTips();
+        };
+
+        // ---------- export ----------
+        function wav(ab) {
+          var ch = ab.numberOfChannels, len = ab.length, sr = ab.sampleRate, data = 44 + len * ch * 2;
+          var buf = new ArrayBuffer(data), v = new DataView(buf), p = 0;
+          function s(str) { for (var i = 0; i < str.length; i++) v.setUint8(p++, str.charCodeAt(i)); }
+          s("RIFF"); v.setUint32(p, data - 8, true); p += 4; s("WAVEfmt "); v.setUint32(p, 16, true); p += 4;
+          v.setUint16(p, 1, true); p += 2; v.setUint16(p, ch, true); p += 2; v.setUint32(p, sr, true); p += 4;
+          v.setUint32(p, sr * ch * 2, true); p += 4; v.setUint16(p, ch * 2, true); p += 2; v.setUint16(p, 16, true); p += 2;
+          s("data"); v.setUint32(p, len * ch * 2, true); p += 4;
+          var chans = []; for (var c = 0; c < ch; c++) chans.push(ab.getChannelData(c));
+          for (var i = 0; i < len; i++) for (c = 0; c < ch; c++) {
+            var x = Math.max(-1, Math.min(1, chans[c][i])); v.setInt16(p, x < 0 ? x * 0x8000 : x * 0x7fff, true); p += 2;
+          }
+          return new Blob([buf], { type: "audio/wav" });
+        }
+        var lastUrl = null;
+        $("exportBtn").onclick = function () {
+          if (!buffer) return;
+          var btn = this; btn.disabled = true; $("exportMsg").textContent = "Render ho raha hai…";
+          var sr = buffer.sampleRate, len = buffer.length + Math.floor(sr * 1.5);
+          var off = new OfflineAudioContext(2, len, sr), m = makeMaster(off);
+          var g = buildGraph(off, buffer, m); g.src.start(0);
+          var bus = makeInstBus(off, m), spb = 60 / bpm(), six = spb / 4;
+          for (var s = 0; s * six < buffer.duration; s++) scheduleStep(off, bus, s, s * six, spb, true);
+          off.startRendering().then(function (ab) {
+            var blob = wav(ab); if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = URL.createObjectURL(blob);
+            $("exportAudio").src = lastUrl; $("exportLink").href = lastUrl; $("exportOut").hidden = false;
+            $("exportMsg").textContent = "Done! " + (blob.size / 1048576).toFixed(1) + " MB WAV ready.";
+          }).catch(function () { $("exportMsg").textContent = "Export fail ho gaya, dobara try karo."; })
+            .then(function () { btn.disabled = false; });
+        };
+
+        // ---------- Step 4B: vocal graph timeline (sab naam tl- se) ----------
+        var tlClips = {}, tlVoc = [], tlEnv = null, tlHop = 0.05, tlLeadT = null, tlTok = 0, tlDrag = null, tlCv = $("tlGraph");
+        function tlHas(id) { return !!(tlClips[id] && tlClips[id].length); }
+        function tlActive(i) { return i.on || tlHas(i.id); }
+        function tlPlays(i, t) { // clip hai to sirf clip ke andar bajao, warna purana Lagao/Hatao
+          return tlHas(i.id) ? tlClips[i.id].some(function (c) { return t >= c.s - 0.001 && t < c.e; }) : i.on;
+        }
+        function tlSec(t) { return Math.round(t * 10) / 10 + "s"; }
+        function tlSnap(t) { var b = 60 / bpm(); return Math.round(t / b) * b; }
+        function tlRect() { return document.querySelector(".x-track").getBoundingClientRect(); }
+        function tlTime(x) { var r = tlRect(); return Math.max(0, Math.min(1, (x - r.left) / r.width)) * (buffer ? buffer.duration : 0); }
+        function tlSync() { if (instBus) INST.forEach(function (i) { instBus[i.id].gain.setTargetAtTime(tlActive(i) ? i.vol : 0, ctx.currentTime, 0.02); }); }
+        function tlRefresh() { tlSync(); tlRender(); tlDraw(); }
+
+        // vocal stem (mid, 200Hz-5kHz) offline render -> 50ms RMS -> smooth -> adaptive threshold
+        function tlAnalyze() {
+          var tok = ++tlTok, sr = 22050, b = veBuf || buffer;
+          tlVoc = []; tlEnv = null; tlLeadT = null; tlClips = {}; tlRefresh();
+          $("tlSummary").textContent = "AI vocal dhoondh raha hai…"; $("tlRegs").textContent = "";
+          var off = new OfflineAudioContext(1, Math.ceil(b.duration * sr), sr), src = off.createBufferSource(), sp = off.createChannelSplitter(2), mid = off.createGain();
+          var hp = off.createBiquadFilter(), lp = off.createBiquadFilter();
+          src.buffer = b; mid.gain.value = 0.5; src.connect(sp); sp.connect(mid, 0); if (b.numberOfChannels > 1) sp.connect(mid, 1);
+          hp.type = "highpass"; hp.frequency.value = 200; lp.type = "lowpass"; lp.frequency.value = 5000;
+          mid.connect(hp); hp.connect(lp); lp.connect(off.destination); src.start(0);
+          off.startRendering().then(function (ab) {
+            if (tok !== tlTok) return;
+            var d = ab.getChannelData(0), hop = Math.round(sr * tlHop), n = Math.floor(d.length / hop), rms = new Float32Array(n), sm = new Float32Array(n), i, j;
+            for (i = 0; i < n; i++) { var e = 0; for (j = i * hop; j < (i + 1) * hop; j++) e += d[j] * d[j]; rms[i] = Math.sqrt(e / hop); }
+            for (i = 0; i < n; i++) { var a = 0, c = 0; for (j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) { a += rms[j]; c++; } sm[i] = a / c; }
+            var srt = Array.prototype.slice.call(sm).sort(function (x, y) { return x - y; }), q = function (p) { return srt[Math.floor(p * (n - 1))] || 0; };
+            var thr = Math.max(q(0.9) * 0.08, Math.min(q(0.5) * 1.35, q(0.15) + 0.35 * (q(0.9) - q(0.15)))), regs = [], st = -1;
+            for (i = 0; i <= n; i++) {
+              var on = i < n && sm[i] > thr;
+              if (on && st < 0) st = i;
+              if (!on && st >= 0) { var last = regs[regs.length - 1]; if (last && (st - last.b) * tlHop < 1.2) last.b = i; else regs.push({ a: st, b: i }); st = -1; }
+            }
+            tlEnv = sm;
+            tlVoc = regs.filter(function (r) { return (r.b - r.a) * tlHop >= 1; }).map(function (r) { return { s: r.a * tlHop, e: Math.min(b.duration, r.b * tlHop) }; });
+            $("tlSummary").textContent = tlVoc.length
+              ? "AI ne dekha: vocal " + tlVoc[0].s.toFixed(1) + " sec pe shuru hota hai, " + tlVoc.length + (tlVoc.length > 1 ? " hisso" : " hisse") + " me gaana hai."
+              : "AI ko saaf vocal nahi mila. Instruments khud kheench ke laga sakte ho.";
+            $("tlRegs").textContent = tlVoc.map(function (r, k) { return "Vocal " + (k + 1) + ": " + tlSec(r.s) + "–" + tlSec(r.e); }).join(" · ");
+            tlRender(); tlDraw();
+          });
+        }
+
+        function tlDraw() {
+          if (veOn) { veDraw(); return; }
+          var dpr = window.devicePixelRatio || 1, W = tlCv.clientWidth, H = tlCv.clientHeight, ph = $("tlPh"); if (!W) return;
+          if (tlCv.width !== Math.round(W * dpr) || tlCv.height !== Math.round(H * dpr)) { tlCv.width = Math.round(W * dpr); tlCv.height = Math.round(H * dpr); }
+          var g = tlCv.getContext("2d"), cs = getComputedStyle(document.documentElement), col = function (n) { return cs.getPropertyValue(n).trim(); };
+          var ink = col("--text-primary"), dim = col("--text-secondary"), grn = col("--fill-system-green"), org = col("--fill-system-orange");
+          g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.font = "12px Geist, sans-serif"; g.globalAlpha = 1;
+          if (!buffer || !tlEnv) { g.fillStyle = dim; g.fillText(buffer ? "AI vocal dhoondh raha hai…" : "Vocal graph yahan dikhega", 16, H / 2 + 4); ph.hidden = true; return; }
+          var D = buffer.duration, top = 20, X = function (t) { return (t / D) * W; }, mx = 1e-9, i, N = tlEnv.length;
+          for (i = 0; i < N; i++) if (tlEnv[i] > mx) mx = tlEnv[i];
+          tlVoc.forEach(function (r, k) { // rang wale hisse = gaana
+            var w = X(r.e) - X(r.s);
+            g.globalAlpha = 0.18; g.fillStyle = grn; g.fillRect(X(r.s), top, w, H - top); g.globalAlpha = 1;
+            if (w > 44) { g.fillStyle = ink; g.fillText("Vocal " + (k + 1), X(r.s) + 4, top + 14); }
+            if (w > 84) { g.fillStyle = dim; g.fillText(tlSec(r.s) + "–" + tlSec(r.e), X(r.s) + 4, top + 28); }
+          });
+          var cy = (top + 34 + H) / 2, A = (H - top - 38) / 2;
+          for (var x = 0; x < W; x++) {
+            var a = Math.floor((x / W) * N), z = Math.max(a + 1, Math.floor(((x + 1) / W) * N)), v = 0, t = (x / W) * D;
+            for (var j = a; j < z && j < N; j++) if (tlEnv[j] > v) v = tlEnv[j];
+            var inV = tlVoc.some(function (r) { return t >= r.s && t < r.e; }), h = Math.max(0.5, (v / mx) * A);
+            g.fillStyle = inV ? ink : dim; g.globalAlpha = inV ? 0.9 : 0.5; g.fillRect(x, cy - h, 1, h * 2);
+          }
+          g.globalAlpha = 1; g.fillStyle = dim; g.fillRect(0, top - 1, W, 1); // time ruler
+          var steps = [1, 2, 5, 10, 15, 30, 60], st = 60;
+          for (i = 0; i < steps.length; i++) if ((steps[i] / D) * W >= 56) { st = steps[i]; break; }
+          for (var s = 0; s <= D; s += st) { var px = Math.round(X(s)); g.fillRect(px, top - 6, 1, 6); g.fillText(s + "s", Math.min(px + 3, W - 30), 12); }
+          if (tlLeadT !== null) { // AI Setup wali dotted line
+            var lx = Math.round(X(tlLeadT)) + 0.5;
+            g.strokeStyle = ink; g.lineWidth = 1.5; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(lx, top); g.lineTo(lx, H); g.stroke(); g.setLineDash([]);
+            g.fillStyle = ink; g.fillText("Music shuru " + tlSec(tlLeadT), Math.min(lx + 4, W - 120), H - 6);
+          }
+          var p = pos() / D, tr = tlRect(), br = $("tlLanes").getBoundingClientRect();
+          g.fillStyle = org; g.fillRect(Math.round(p * W) - 1, 0, 2, H);
+          ph.hidden = false; ph.style.left = tr.left - br.left + p * tr.width - 1 + "px";
+        }
+        tlCv.addEventListener("click", function (e) {
+          if (!buffer || veOn) return;
+          var r = tlCv.getBoundingClientRect(), was = playing;
+          stopSource(); offset = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * buffer.duration;
+          if (was) startPlay(); else { setBtns(); draw(); }
+        });
+
+        function tlRender() {
+          var D = buffer ? buffer.duration : 0, pc = function (t) { return (D ? (t / D) * 100 : 0) + "%"; };
+          var v = tlVoc.map(function (r) { return '<span class="x-tlv" style="left:' + pc(r.s) + ";width:" + pc(r.e - r.s) + '"></span>'; }).join("");
+          $("tlLanes").innerHTML = INST.map(function (i) {
+            return '<div class="x-tlrow"><span class="x-tlname">' + i.emoji + " " + i.name + '</span><div class="x-track">' + v +
+              (tlClips[i.id] || []).map(function (c, k) {
+                return '<div class="x-clip" data-i="' + i.id + '" data-k="' + k + '" style="left:' + pc(c.s) + ";width:" + pc(c.e - c.s) + '" title="' + i.name + " " + tlSec(c.s) + "–" + tlSec(c.e) + '">' +
+                  '<span class="x-clipn">' + i.name + '</span><button class="x-clipx" type="button" aria-label="' + i.name + ' clip hatao">×</button><span class="x-cliph" aria-hidden="true"></span></div>';
+              }).join("") + "</div></div>";
+          }).join("");
+          tlStat();
+        }
+        function tlStat() {
+          var p = INST.filter(function (i) { return tlHas(i.id); }).map(function (i) {
+            return i.name + " " + tlClips[i.id].slice().sort(function (a, b) { return a.s - b.s; })
+              .map(function (c) { return Math.round(c.s) + "s–" + Math.round(c.e) + "s"; }).join(" & ");
+          });
+          $("tlStatus").textContent = p.length ? "Timeline par: " + p.join(", ") : "Timeline par abhi koi clip nahi. Instruments Step 4 ke Lagao/Hatao se poore song me bajenge.";
+        }
+        function tlAdd(id, t) {
+          if (!buffer) { toast("Pehle Step 1 me song load karo."); return; }
+          ensureCtx();
+          var D = buffer.duration, s = Math.max(0, Math.min(tlSnap(t), D - 1)), e = s + 8;
+          tlVoc.forEach(function (r) { if (s >= r.s && s < r.e) e = r.e; }); // vocal ke beech chhoda = agle gap tak
+          e = Math.min(D, Math.max(e, s + 60 / bpm()));
+          (tlClips[id] = tlClips[id] || []).push({ s: s, e: e });
+          tlRefresh();
+        }
+        function tlDel(el) {
+          if (!el.isConnected) return;
+          tlClips[el.getAttribute("data-i")].splice(+el.getAttribute("data-k"), 1); tlRefresh();
+        }
+
+        $("tlPal").innerHTML = INST.map(function (i) { return '<button type="button" class="x-chipd" data-tl="' + i.id + '">' + i.emoji + " " + i.name + "</button>"; }).join("");
+        $("tlPal").addEventListener("click", function (e) { // keyboard: Enter = playhead pe clip
+          var ch = e.target.closest("[data-tl]"); if (ch && e.detail === 0) tlAdd(ch.getAttribute("data-tl"), buffer ? pos() : 0);
+        });
+        $("tlLanes").addEventListener("click", function (e) { var x = e.target.closest(".x-clipx"); if (x) tlDel(x.parentNode); });
+        $("tlLanes").addEventListener("dblclick", function (e) { var c = e.target.closest(".x-clip"); if (c) tlDel(c); });
+        document.addEventListener("pointerdown", function (e) {
+          var ch = e.target.closest("[data-tl]"), cl = e.target.closest(".x-clip");
+          if (ch) {
+            e.preventDefault();
+            var gh = ch.cloneNode(true); gh.removeAttribute("data-tl"); gh.classList.add("x-ghost"); gh.hidden = true; document.body.appendChild(gh);
+            tlDrag = { t: "new", id: ch.getAttribute("data-tl"), g: gh, x0: e.clientX, y0: e.clientY };
+          } else if (cl && !e.target.closest(".x-clipx")) {
+            e.preventDefault();
+            var c = tlClips[cl.getAttribute("data-i")][+cl.getAttribute("data-k")];
+            tlDrag = { t: e.target.classList.contains("x-cliph") ? "size" : "move", c: c, el: cl, x0: e.clientX, y0: e.clientY, s0: c.s, e0: c.e };
+            try { cl.setPointerCapture(e.pointerId); } catch (er) {}
+          }
+        });
+        document.addEventListener("pointermove", function (e) {
+          var d = tlDrag; if (!d) return;
+          if (Math.abs(e.clientX - d.x0) + Math.abs(e.clientY - d.y0) > 4) d.mv = true;
+          if (d.t === "new") { d.g.hidden = !d.mv; d.g.style.left = e.clientX + "px"; d.g.style.top = e.clientY + "px"; return; }
+          if (!d.mv || !buffer) return;
+          var D = buffer.duration, c = d.c, dt = ((e.clientX - d.x0) / tlRect().width) * D;
+          if (d.t === "move") { var L = d.e0 - d.s0; c.s = Math.max(0, Math.min(D - L, tlSnap(d.s0 + dt))); c.e = c.s + L; }
+          else c.e = Math.max(c.s + 60 / bpm(), Math.min(D, tlSnap(d.e0 + dt)));
+          d.el.style.left = (c.s / D) * 100 + "%"; d.el.style.width = ((c.e - c.s) / D) * 100 + "%"; tlStat();
+        });
+        function tlUp(e) {
+          var d = tlDrag; if (!d) return; tlDrag = null;
+          if (d.t !== "new") { if (d.mv) tlRefresh(); return; }
+          d.g.remove();
+          var r = $("tlBoard").getBoundingClientRect(), tr = tlRect();
+          if (!d.mv) { if (e.type === "pointerup") tlAdd(d.id, buffer ? pos() : 0); }
+          else if (e.type === "pointerup" && e.clientY >= r.top && e.clientY <= r.bottom && e.clientX >= tr.left - 24 && e.clientX <= tr.right + 24) tlAdd(d.id, tlTime(e.clientX));
+        }
+        document.addEventListener("pointerup", tlUp);
+        document.addEventListener("pointercancel", tlUp);
+
+        $("tlAuto").onclick = function () {
+          if (!buffer) { toast("Pehle Step 1 me song load karo."); return; }
+          if (!tlVoc.length) { toast("AI ko vocal nahi mila. Instruments khud kheench ke lagao."); return; }
+          var on = INST.filter(function (i) { return i.on; });
+          if (!on.length) { toast("Pehle Step 4 me kuch instruments Lagao (ya Step 5 me mood chuno), phir AI Setup dabao."); return; }
+          ensureCtx();
+          tlLeadT = Math.max(0, tlVoc[0].s - Math.max(0, parseFloat($("tlLead").value) || 0));
+          on.forEach(function (i) { tlClips[i.id] = [{ s: tlLeadT, e: buffer.duration }]; });
+          tlRefresh();
+          toast("🤖 AI Setup: " + on.length + " instruments " + tlSec(tlLeadT) + " se song ke end tak lag gaye.");
+        };
+        tlRender();
+
+        // ---------- Step 5B: AI producer + chat (sab naam ai- se) ----------
+        var aiSnap = null;
+        var AIP = { // m = soft melodic, r = rhythm, f = chorus fullness, x = gap fill
+          Romantic: { m: "strings", r: "tabla", f: "guitar", x: "bansuri" },
+          Punjabi: { m: "sitar", r: "dhol", f: "harmonium", x: "shehnai" },
+          "Lo-fi": { m: "piano", r: "lofidrums", f: "guitar", x: "bansuri" },
+          EDM: { m: "piano", r: "edmdrums", f: "synthpad", x: "seeti" },
+          Sufi: { m: "sitar", r: "tabla", f: "harmonium", x: "rabab" }
+        };
+        var AIW = [["tabla", /tabla/], ["dhol", /\bdhol\b/], ["bansuri", /b[a]+n?suri|flute/], ["piano", /piano/], ["strings", /\bstrings?\b/],
+          ["bass", /\bbass\b/], ["sitar", /sitar/], ["harmonium", /harmonium|\bbaja\b/], ["guitar", /\b(guitar|gitar)\b/],
+          ["dholak", /dholak|dholki/], ["santoor", /santoor|santur/], ["shehnai", /shehn?aa?i|shahnai|shenai/], ["rabab", /rabab|rubab/],
+          ["violin", /violin|vayolin|vaylin/], ["eguitar", /eguitar/], ["bassguitar", /bassguitar/], ["synthpad", /synthpad|\bsynth\b/],
+          ["edmdrums", /edmdrums/], ["lofidrums", /lofidrums/], ["claps", /\bclaps?\b|taali|\btali\b/], ["seeti", /seeti|\bsiti\b|whistle/],
+          ["casio", /casio|keyboard/], ["cymbal", /cymbal|crash|\bride\b/]];
+        function aiNm(id) { return byId[id].name; }
+        function aiPct(v) { return Math.round(v * 100) + "%"; }
+        function aiPut(id, s, e) { if (e - s >= 0.5) (tlClips[id] = tlClips[id] || []).push({ s: s, e: e }); }
+        function aiMerge() {
+          Object.keys(tlClips).forEach(function (id) {
+            var a = tlClips[id].slice().sort(function (x, y) { return x.s - y.s; }), o = [];
+            a.forEach(function (c) { var l = o[o.length - 1]; if (l && c.s <= l.e + 0.05) l.e = Math.max(l.e, c.e); else o.push({ s: c.s, e: c.e }); });
+            tlClips[id] = o;
+          });
+        }
+        function aiChorus() { // sabse lambe x zordaar vocal hisse
+          var sc = tlVoc.map(function (r, k) {
+            var a = Math.floor(r.s / tlHop), b = Math.max(a + 1, Math.floor(r.e / tlHop)), m = 0;
+            if (tlEnv) { for (var j = a; j < b && j < tlEnv.length; j++) m += tlEnv[j]; m /= b - a; } else m = 1;
+            return { k: k, v: (r.e - r.s) * m };
+          }).sort(function (x, y) { return y.v - x.v; });
+          var n = tlVoc.length >= 3 ? Math.ceil(tlVoc.length / 3) : 1;
+          return sc.slice(0, n).map(function (x) { return x.k; }).sort(function (x, y) { return x - y; });
+        }
+        function aiGaps() { var g = []; for (var k = 0; k < tlVoc.length - 1; k++) if (tlVoc[k + 1].s - tlVoc[k].e >= 1) g.push([tlVoc[k].e, tlVoc[k + 1].s]); return g; }
+        function aiLeadIn() { return Math.max(0, parseFloat($("tlLead").value) || 0); }
+        function aiSave() { return { c: JSON.stringify(tlClips), i: INST.map(function (i) { return [i.on, i.vol]; }), v: sep.vocalVol, a: autoMix, l: tlLeadT, d: $("tlLead").value }; }
+        function aiLoad(s) {
+          tlClips = JSON.parse(s.c);
+          INST.forEach(function (i, k) { i.vol = s.i[k][1]; document.querySelector('[data-vol="' + i.id + '"]').value = i.vol; setInst(i.id, s.i[k][0]); });
+          sep.vocalVol = s.v; $("vocalVol").value = s.v; applySep(live);
+          autoMix = s.a; if (master) setComp(master); $("autoMix").classList.toggle("x-on", autoMix);
+          tlLeadT = s.l; $("tlLead").value = s.d; tlRefresh(); renderTips();
+        }
+        function aiBuild() {
+          if (!buffer) return "Pehle Step 1 me song load karo.";
+          if (!tlVoc.length) return "AI ko abhi vocal hisse nahi mile (ya abhi dhoondh raha hai). Thoda ruko ya clips khud lagao.";
+          ensureCtx(); if (!aiSnap) aiSnap = aiSave();
+          var mood = $("mood").value, P = AIP[mood], D = buffer.duration, V = tlVoc, lead = aiLeadIn(), L = Math.max(0, V[0].s - lead), last = V[V.length - 1], E = [];
+          tlClips = {}; INST.forEach(function (i) { setInst(i.id, false); });
+          if (V[0].s - L >= 0.5) { aiPut(P.m, L, V[0].s); E.push("Intro: " + aiNm(P.m) + " " + tlSec(L) + "–" + tlSec(V[0].s) + ". Vocal se " + lead + " sec pehle soft shuruaat, taaki gaana aaram se aaye."); }
+          else E.push("Intro: vocal turant shuru hota hai, isliye lamba intro nahi rakha.");
+          V.forEach(function (r) { aiPut(P.m, r.s, r.e); aiPut(P.r, r.s, r.e); });
+          E.push(aiNm(P.r) + " pehle vocal (" + tlSec(V[0].s) + ") pe entry leta hai aur sirf gaane ke saath bajta hai; " + aiNm(P.m) + " har vocal ke neeche halka sahara deta hai.");
+          var ch = aiChorus(); ch.forEach(function (k) { aiPut(P.f, V[k].s, V[k].e); });
+          E.push("Chorus = sabse lambe/zordaar hisse (" + ch.map(function (k) { return "Vocal " + (k + 1); }).join(", ") + "). Yahan " + aiNm(P.f) + " add kiya, taaki arrangement bhara-bhara lage.");
+          var g = aiGaps(); g.forEach(function (x) { aiPut(P.x, x[0], x[1]); });
+          E.push(g.length ? "Vocal gaps (" + g.length + ") me " + aiNm(P.r) + " ruk jaata hai aur " + aiNm(P.x) + " ki fill aati hai, isliye vocal se takraav nahi hota."
+            : "Vocals ke beech koi lamba gap nahi mila, isliye fills nahi daale.");
+          if (D - last.e >= 0.5) { aiPut(P.m, last.e, D); E.push("Outro: " + tlSec(last.e) + " se end tak sirf " + aiNm(P.m) + ", taaki gaana aaram se khatam ho."); }
+          aiMerge(); tlLeadT = L; tlRefresh();
+          $("autoMix").click();
+          E.push("Sab " + Math.round(bpm()) + " BPM aur " + $("key").options[$("key").selectedIndex].text + " me, " + mood + " mood ke hisaab se. Phir Auto Mix chalaya: volume balance + compressor.");
+          $("aiList").innerHTML = E.map(function (t) { return "<li><b>✓ AI:</b> " + t + "</li>"; }).join("");
+          $("aiUndo").disabled = false;
+          var msg = "🤖 AI version ban gaya (" + mood + "): " + Object.keys(tlClips).map(aiNm).join(", ") + ". Pasand nahi aaya to 'undo' likho.";
+          $("aiLive").textContent = msg; renderTips(); return msg;
+        }
+        function aiUndo() {
+          if (!aiSnap) return "Undo ke liye kuch nahi hai, AI ne abhi kuch nahi badla.";
+          aiLoad(aiSnap); aiSnap = null; $("aiUndo").disabled = true; $("aiList").innerHTML = "";
+          $("aiLive").textContent = "↩ Aapka pehle wala setup wapas aa gaya."; return $("aiLive").textContent;
+        }
+        function aiHelp() {
+          return "Samajh nahi aaya 🙏 Aise likho:\n• tabla 10 se 30 sec tak lagao\n• chorus me guitar rakho\n• dhol 20 sec ke baad hatao\n• bansuri tez karo\n• chorus me seeti lagao\n• keyboard 20 se 40 sec tak lagao";
+        }
+        function aiChat(raw) {
+          var t = " " + raw.toLowerCase().replace(/acoustic (guitar|gitar)/g, "guitar").replace(/electric( guitar| gitar)?/g, "eguitar").replace(/bass ?(guitar|gitar)/g, "bassguitar")
+            .replace(/808/g, "bass").replace(/edm ?drums?/g, "edmdrums").replace(/lo-?fi ?drums?/g, "lofidrums").replace(/synth ?pad/g, "synthpad").replace(/[?!.,]/g, " ") + " ";
+          var vm = t.match(/vocal\s*(\d+)/), nums = ((vm ? t.replace(vm[0], " ") : t).match(/\d+(\.\d+)?/g) || []).map(Number);
+          if (/\bundo\b|wapas karo|pehle jaisa/.test(t)) return aiUndo();
+          if (/\bai\b.*version|version banao/.test(t)) return aiBuild();
+          if (/auto ?mix/.test(t)) { if (!buffer) return "Pehle Step 1 me song load karo."; $("autoMix").click(); return "🎚 Auto Mix kar diya: volume balance + compressor ON."; }
+          var ids = AIW.filter(function (w) { return w[1].test(t); }).map(function (w) { return w[0]; });
+          if (!ids.length && /reset|clear|\bsab(hi| kuch|kuch)?\b.*(hata|nikal|remove|saaf|band)/.test(t)) {
+            tlClips = {}; INST.forEach(function (i) { setInst(i.id, false); }); tlLeadT = null; tlRefresh(); renderTips();
+            return "🧹 Sab hata diya: timeline khaali, saare instruments OFF.";
+          }
+          if (!ids.length && /pehle|before/.test(t) && /shuru|start/.test(t) && nums.length) {
+            $("tlLead").value = nums[0];
+            if (!buffer) return "Lead-in " + nums[0] + " sec set kar diya. Song load karo, phir AI Setup chalega.";
+            if (INST.some(function (i) { return i.on; })) { $("tlAuto").click(); return "Lead-in " + nums[0] + " sec. AI Setup dobara chalaya: music " + (tlLeadT === null ? "?" : tlSec(tlLeadT)) + " se shuru."; }
+            return "Lead-in " + nums[0] + " sec. " + aiBuild();
+          }
+          if (!ids.length) return aiHelp();
+          if (!buffer) return "Pehle Step 1 me song load karo, phir timeline badal sakta hoon.";
+          ensureCtx();
+          var D = buffer.duration, names = ids.map(aiNm).join(" + ");
+          var up = /\btez\b|loud|\bzor|badha|zyada|jyada|increase/.test(t), dn = /dheem|dheer|\bhalk|\bkam\b|soft|ghata|decrease/.test(t);
+          if (up || dn) {
+            ids.forEach(function (id) { var i = byId[id]; i.vol = Math.max(0, Math.min(1, i.vol + (up ? 0.15 : -0.15))); document.querySelector('[data-vol="' + id + '"]').value = i.vol; setInst(id, i.on); });
+            renderTips();
+            return (up ? "🔊 Tez kar diya: " : "🔉 Dheema kar diya: ") + ids.map(function (id) { return aiNm(id) + " " + aiPct(byId[id].vol); }).join(", ") + ".";
+          }
+          if (/hata|nikal|remove|band karo|delete|mat bajao/.test(t)) {
+            var a = 0, b = D, how;
+            if (nums.length && /baad|after|aage/.test(t)) { a = nums[0]; how = tlSec(a) + " ke baad"; }
+            else if (nums.length && /pehle|before|\btak\b/.test(t)) { b = nums[0]; how = tlSec(b) + " se pehle"; }
+            if (!how) { ids.forEach(function (id) { delete tlClips[id]; setInst(id, false); }); tlRefresh(); renderTips(); return "❌ " + names + " poori tarah hata diya (clips + OFF)."; }
+            ids.forEach(function (id) {
+              if (!tlHas(id) && byId[id].on) tlClips[id] = [{ s: 0, e: D }];
+              var o = []; (tlClips[id] || []).forEach(function (c) { if (c.s < a) o.push({ s: c.s, e: Math.min(c.e, a) }); if (c.e > b) o.push({ s: Math.max(c.s, b), e: c.e }); });
+              tlClips[id] = o.filter(function (c) { return c.e - c.s >= 0.3; }); if (!tlHas(id)) setInst(id, false);
+            });
+            tlRefresh(); renderTips(); return "✂ " + names + " ko " + how + " hata diya.";
+          }
+          var segs = [], where, needV = function () { return !tlVoc.length; };
+          if (vm || /chorus|korus|intro|outro|\bgap|khali/.test(t)) {
+            if (needV()) return "AI ko vocal hisse nahi mile. Seconds batao, jaise '" + ids[0] + " 10 se 30 sec tak lagao'.";
+            var V = tlVoc, last = V[V.length - 1];
+            if (vm) { var r = V[+vm[1] - 1]; if (!r) return "Vocal " + vm[1] + " nahi mila. Abhi " + V.length + " vocal hisse hain."; segs = [[r.s, r.e]]; where = "Vocal " + vm[1]; }
+            else if (/chorus|korus/.test(t)) { segs = aiChorus().map(function (k) { return [V[k].s, V[k].e]; }); where = "chorus"; }
+            else if (/intro/.test(t)) { var s0 = tlLeadT !== null && tlLeadT < V[0].s - 0.5 ? tlLeadT : Math.max(0, V[0].s - aiLeadIn()); if (V[0].s - s0 < 0.5) s0 = 0; segs = [[s0, V[0].s]]; where = "intro"; }
+            else if (/outro/.test(t)) { segs = [[last.e, D]]; where = "outro"; }
+            else { segs = aiGaps(); where = "vocal gaps"; if (!segs.length) return "Vocals ke beech koi gap (1 sec+) nahi mila."; }
+          } else if (nums.length >= 2) { segs = [[Math.min(nums[0], nums[1]), Math.max(nums[0], nums[1])]]; where = "aapke time pe"; }
+          else if (nums.length === 1) { segs = [[nums[0], nums[0] + 8]]; where = "aapke time pe"; }
+          else { var p = pos(); segs = [[p, p + 8]]; where = "playhead pe"; }
+          segs = segs.map(function (x) { var s = Math.max(0, Math.min(x[0], D - 0.5)); return [s, Math.min(D, Math.max(x[1], s + 0.5))]; }).filter(function (x) { return x[1] - x[0] >= 0.5; });
+          if (!segs.length) return "Wahan jagah nahi hai (intro/outro bahut chhota). Seconds batao.";
+          ids.forEach(function (id) { segs.forEach(function (x) { aiPut(id, x[0], x[1]); }); });
+          aiMerge(); tlRefresh(); renderTips();
+          return "✅ " + names + " laga diya (" + where + "): " + segs.map(function (x) { return tlSec(x[0]) + "–" + tlSec(x[1]); }).join(", ") + ".";
+        }
+        function aiSay(txt, me) {
+          var d = document.createElement("div"); d.className = "x-msg " + (me ? "x-msg--me" : "x-msg--ai"); d.textContent = txt;
+          $("aiMsgs").appendChild(d); $("aiMsgs").scrollTop = $("aiMsgs").scrollHeight;
+        }
+        $("aiBuild").onclick = function () { var m = aiBuild(); $("aiLive").textContent = m; aiSay(m); };
+        $("aiUndo").onclick = function () { aiSay(aiUndo()); };
+        $("aiForm").onsubmit = function (e) {
+          e.preventDefault(); var v = $("aiIn").value.trim(); if (!v) return;
+          aiSay(v, true); $("aiIn").value = "";
+          var r; try { r = aiChat(v); } catch (er) { r = "Kuch gadbad ho gayi, dobara try karo."; }
+          aiSay(r);
+        };
+        aiSay("Namaste! Main aapka AI producer hoon. Likho jaise 'chorus me guitar rakho', 'dhol hatao' ya 'ai version banao'.");
+
+        // ---------- Step 4B: Vocal Edit (sab naam ve- se) ----------
+        var veOn = false, veSrc = null, veOrig = null, veCur = null, veBuf = null, veHist = [], veMax = 1, veTok = 0;
+        var veSel = null, veV = { a: 0, b: 0 }, veDrag = null, veNode = null, veCache = null;
+        function veReset(b) {
+          veSrc = b; veOrig = veCur = veBuf = veCache = null; veHist = []; veSel = null; veV = { a: 0, b: b.duration }; veTok++;
+          if (veOn) veStem(); veInfo();
+        }
+        function veHook(c, g, lp) { // edited vocal stem replaces live mid-band vocal; same start/stop
+          if (!veBuf) return;
+          var vs = c.createBufferSource(), s = g.src, st = s.start.bind(s), sp = s.stop.bind(s), dc = s.disconnect.bind(s);
+          vs.buffer = veBuf; lp.disconnect(); vs.connect(g.vocalGain);
+          s.start = function (t, o) { st(t, o); vs.start(t, o); };
+          s.stop = function () { try { vs.stop(); } catch (e) {} sp(); };
+          s.disconnect = function () { vs.disconnect(); dc(); };
+        }
+        function veStem() { // vocal stem = mid, 200Hz-5kHz, at full sample rate
+          var b = veSrc, tok = veTok; if (!b) return; $("veLive").textContent = "Vocal stem ban raha hai…";
+          var off = new OfflineAudioContext(1, b.length, b.sampleRate), src = off.createBufferSource(), sp = off.createChannelSplitter(2), mid = off.createGain();
+          var hp = off.createBiquadFilter(), lp = off.createBiquadFilter();
+          src.buffer = b; mid.gain.value = 0.5; src.connect(sp); sp.connect(mid, 0); sp.connect(mid, b.numberOfChannels > 1 ? 1 : 0);
+          hp.type = "highpass"; hp.frequency.value = 200; hp.Q.value = 0.7; lp.type = "lowpass"; lp.frequency.value = 5000; lp.Q.value = 0.7;
+          mid.connect(hp); hp.connect(lp); lp.connect(off.destination); src.start(0);
+          off.startRendering().then(function (ab) {
+            if (tok !== veTok) return;
+            veOrig = veCur = ab.getChannelData(0).slice(); veMax = 1e-4;
+            for (var i = 0; i < veOrig.length; i += 8) veMax = Math.max(veMax, Math.abs(veOrig[i]));
+            veInfo(); tlDraw();
+          });
+        }
+        function veView() { // clamp zoom window + scroll slider
+          var D = buffer ? buffer.duration : 1, w = Math.max(0.2, Math.min(D, veV.b - veV.a || D)), a = Math.max(0, Math.min(D - w, veV.a)), sc = $("veScroll");
+          veV = { a: a, b: a + w }; sc.disabled = w >= D - 1e-6; sc.value = sc.disabled ? 0 : Math.round((a / (D - w)) * 1000);
+          $("veZl").textContent = "Zoom " + (D / w < 10 ? (D / w).toFixed(1) : Math.round(D / w)) + "x · " + tlSec(a) + "–" + tlSec(a + w);
+          return veV;
+        }
+        function veZoom(f, t) {
+          var a = veV.a, w = veV.b - a; if (t == null) t = a + w / 2;
+          veV = { a: t - (t - a) / f, b: t - (t - a) / f + w / f }; veView(); tlDraw();
+        }
+        function veT(x) { return veV.a + (x / tlCv.clientWidth) * (veV.b - veV.a); }
+        function veX(t) { return ((t - veV.a) / (veV.b - veV.a)) * tlCv.clientWidth; }
+        function veBox() { var S = veSel, m = (S.s + S.e) / 2, h = (S.e - S.s) / 2; return { m: m, h: h, l: m - h * S.kL, r: m + h * S.kR }; }
+        function veHandles() {
+          if (!veSel) return null;
+          var B = veBox(), H = tlCv.clientHeight, cy = (20 + H) / 2, cx = (veX(B.l) + veX(B.r)) / 2;
+          return { l: [veX(B.l), cy], r: [veX(B.r), cy], t: [cx, 28], b: [cx, H - 8] };
+        }
+        function veDraw() {
+          var dpr = window.devicePixelRatio || 1, W = tlCv.clientWidth, H = tlCv.clientHeight; $("tlPh").hidden = true; if (!W) return;
+          if (tlCv.width !== Math.round(W * dpr) || tlCv.height !== Math.round(H * dpr)) { tlCv.width = Math.round(W * dpr); tlCv.height = Math.round(H * dpr); }
+          var g = tlCv.getContext("2d"), cs = getComputedStyle(document.documentElement), col = function (n) { return cs.getPropertyValue(n).trim(); };
+          var ink = col("--text-primary"), dim = col("--text-secondary"), grn = col("--fill-system-green"), org = col("--fill-system-orange");
+          g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H); g.font = "12px Geist, sans-serif"; g.globalAlpha = 1;
+          if (!buffer || !veCur) { g.fillStyle = dim; g.fillText(buffer ? "Vocal stem ban raha hai…" : "Pehle song load karo", 16, H / 2 + 4); return; }
+          var p = pos(); if (playing && (p < veV.a || p > veV.b)) veV = { a: p - (veV.b - veV.a) * 0.1, b: p + (veV.b - veV.a) * 0.9 };
+          veView();
+          var sr = veSrc.sampleRate, a = veV.a, w = veV.b - a, top = 20, cy = (top + H) / 2, A = (H - top - 20) / 2, n = veCur.length, i, j;
+          if (veSel) { var B = veBox(); g.fillStyle = dim; g.globalAlpha = 0.15; g.fillRect(veX(veSel.s), top, veX(veSel.e) - veX(veSel.s), H - top);
+            g.fillStyle = grn; g.globalAlpha = 0.18; g.fillRect(veX(B.l), top, veX(B.r) - veX(B.l), H - top); g.globalAlpha = 1; }
+          g.fillStyle = ink; g.globalAlpha = 0.85;
+          for (var x = 0; x < W; x++) {
+            var i0 = Math.floor((a + (x / W) * w) * sr), i1 = Math.max(i0 + 1, Math.floor((a + ((x + 1) / W) * w) * sr)), st = Math.max(1, Math.floor((i1 - i0) / 64)), mn = 0, mx = 0;
+            for (j = i0; j < i1 && j < n; j += st) { var v = veCur[j]; if (v > mx) mx = v; if (v < mn) mn = v; }
+            if (i0 >= n) break;
+            var y1 = Math.max(top, cy - (mx / veMax) * A), y2 = Math.min(H, cy - (mn / veMax) * A); g.fillRect(x, y1, 1, Math.max(1, y2 - y1));
+          }
+          g.globalAlpha = 1; g.fillStyle = dim; g.fillRect(0, top - 1, W, 1);
+          var steps = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60], sp = 60;
+          for (i = 0; i < steps.length; i++) if ((steps[i] / w) * W >= 60) { sp = steps[i]; break; }
+          for (var s = Math.ceil(a / sp) * sp; s <= a + w; s += sp) { var px = Math.round(veX(s)); g.fillRect(px, top - 6, 1, 6); g.fillText((sp < 1 ? s.toFixed(2) : Math.round(s)) + "s", Math.min(px + 3, W - 40), 12); }
+          if (veSel) {
+            var hs = veHandles(), S = veSel; g.strokeStyle = grn; g.lineWidth = 2; g.strokeRect(veX(B.l), top + 1, veX(B.r) - veX(B.l), H - top - 2);
+            g.fillStyle = ink;
+            g.fillRect(hs.l[0] - 4, hs.l[1] - 16, 8, 32); g.fillRect(hs.r[0] - 4, hs.r[1] - 16, 8, 32);
+            g.fillRect(hs.t[0] - 16, hs.t[1] - 4, 32, 8); g.fillRect(hs.b[0] - 16, hs.b[1] - 4, 32, 8);
+            g.fillText((S.p > 0 ? "+" : "") + S.p + " sur", hs.t[0] + 22, hs.t[1] + 4);
+            g.fillText("Awaaz " + Math.round(S.v * 100) + "%", hs.b[0] + 22, hs.b[1] + 4);
+            g.fillText("×" + S.kL.toFixed(2), hs.l[0] - 46, hs.l[1] - 22); g.fillText("×" + S.kR.toFixed(2), hs.r[0] + 6, hs.r[1] - 22);
+          }
+          g.fillStyle = org; g.fillRect(Math.round(veX(p)) - 1, 0, 2, H);
+        }
+        function veInfo() {
+          var on = !!veCur, ed = on && veCur !== veOrig;
+          $("veListen").disabled = $("veApply").disabled = !(on && veSel);
+          $("veUndo").disabled = !veHist.length; $("veOrig").disabled = !ed;
+          if (!veOn) return;
+          var S = veSel, B = S && veBox();
+          $("veLive").textContent = !buffer ? "Pehle Step 1 me song load karo." : !on ? "Vocal stem ban raha hai…" : !S
+            ? "Graph pe kheench ke hissa select karo." + (veHist.length ? " " + veHist.length + " edit lage hain." : "")
+            : "Hissa " + S.s.toFixed(2) + "s–" + S.e.toFixed(2) + "s (" + (S.e - S.s).toFixed(2) + "s → " + (B.r - B.l).toFixed(2) + "s) · Left ×" + S.kL.toFixed(2) +
+              " · Right ×" + S.kR.toFixed(2) + " · " + (S.p > 0 ? "+" : "") + S.p + " sur · Awaaz " + Math.round(S.v * 100) + "%";
+        }
+        // time-stretch: WSOLA, Hann 40ms frames, 50% overlap; map(outSample) = nominal input sample
+        function veWsola(x, outLen, map, sr) {
+          var N = 2 * Math.round(sr * 0.02), Hs = N / 2, tol = Math.round(sr * 0.008), w = new Float32Array(N), xp = new Float32Array(x.length + 3 * N), mxP = x.length + N;
+          for (var j = 0; j < N; j++) w[j] = 0.5 - 0.5 * Math.cos((2 * Math.PI * j) / N);
+          xp.set(x);
+          var y = new Float32Array(outLen + N), ws = new Float32Array(outLen + N), prev = -1;
+          for (var o = 0; o < outLen; o += Hs) {
+            var p = Math.max(0, Math.min(mxP, Math.round(map(o)))), best = p;
+            if (prev >= 0) {
+              var nat = prev + Hs, bc = -Infinity;
+              for (var d = -tol; d <= tol; d += 2) {
+                var q = p + d; if (q < 0 || q > mxP) continue;
+                for (var c = 0, k = 0; k < N; k += 4) c += xp[nat + k] * xp[q + k];
+                if (c > bc) { bc = c; best = q; }
+              }
+            }
+            for (j = 0; j < N; j++) { y[o + j] += w[j] * xp[best + j]; ws[o + j] += w[j]; }
+            prev = best;
+          }
+          for (j = 0; j < outLen; j++) y[j] = ws[j] > 1e-6 ? y[j] / ws[j] : 0;
+          return y.slice(0, outLen);
+        }
+        function veResample(x, f) { // f > 1 = sur upar, length / f
+          var n = Math.max(2, Math.floor((x.length - 1) / f) + 1), z = new Float32Array(n);
+          for (var i = 0; i < n; i++) { var t = i * f, k = Math.floor(t), u = t - k; z[i] = x[k] * (1 - u) + (x[k + 1] || 0) * u; }
+          return z;
+        }
+        function veProc() {
+          var S = veSel, key = JSON.stringify(S) + veHist.length + (veCur === veOrig);
+          if (veCache && veCache.key === key && veCache.cur === veCur) return veCache;
+          var sr = veSrc.sampleRate, x = veCur, s0 = Math.round(S.s * sr), e0 = Math.round(S.e * sr), n = e0 - s0, h = n / 2;
+          var f = Math.pow(2, S.p / 12), outLen = Math.max(4, Math.round(h * S.kL + h * S.kR)), hl = h * S.kL, seg = x.subarray(s0, e0), y;
+          if (S.p === 0 && S.kL === 1 && S.kR === 1) y = seg.slice();
+          else { var r = S.p ? veResample(seg, f) : seg;
+            y = veWsola(r, outLen, function (o) { return (o < hl ? o / S.kL : h + (o - hl) / S.kR) / f; }, sr); }
+          for (var i = 0; i < y.length; i++) y[i] *= S.v;
+          var C = Math.min(Math.round(sr * 0.01), Math.floor(y.length / 2), s0 + n), L = y.length; // 10ms crossfades
+          for (i = 0; i < C; i++) { var g = i / C;
+            y[i] = y[i] * g + (x[s0 + i] || 0) * (1 - g);
+            y[L - C + i] = y[L - C + i] * (1 - g) + (x[e0 - C + i] || 0) * g; }
+          return (veCache = { key: key, cur: veCur, s0: s0, e0: e0, y: y });
+        }
+        function veBusy(msg, fn) { $("veLive").textContent = msg; setTimeout(fn, 20); }
+        function veStop() { if (veNode) { try { veNode.stop(); } catch (e) {} veNode = null; } }
+        function veRebuild() {
+          var was = playing, at = pos(), o = veSrc, sr = o.sampleRate, L = Math.max(o.length, veCur.length), c, cl = tlClips, ld = tlLeadT;
+          stopSource(); veCache = null;
+          if (veCur === veOrig) { buffer = o; veBuf = null; }
+          else {
+            buffer = o;
+            if (L > o.length) { buffer = new AudioBuffer({ length: L, numberOfChannels: o.numberOfChannels, sampleRate: sr }); for (c = 0; c < o.numberOfChannels; c++) buffer.copyToChannel(o.getChannelData(c), c); }
+            veBuf = new AudioBuffer({ length: L, numberOfChannels: 1, sampleRate: sr }); veBuf.copyToChannel(veCur, 0);
+          }
+          offset = Math.min(at, buffer.duration); computePeaks();
+          tlAnalyze(); tlClips = cl; tlLeadT = ld; tlRefresh(); // instrument clips apni jagah rahenge
+          if (was) startPlay(); else { setBtns(); draw(); }
+          veInfo();
+        }
+        function veTog() {
+          if (!buffer) { toast("Pehle Step 1 me song load karo."); return; }
+          veOn = !veOn; var b = $("veTog");
+          b.classList.toggle("x-on", veOn); b.setAttribute("aria-pressed", veOn); $("vePanel").hidden = !veOn; tlCv.classList.toggle("x-veon", veOn);
+          if (veOn) { if (!veOrig) veStem(); veV = { a: 0, b: buffer.duration }; } else { veStop(); $("veLive").textContent = "Vocal Edit band hai."; }
+          veInfo(); draw();
+        }
+        $("veTog").onclick = veTog;
+        $("veZi").onclick = function () { veZoom(2); };
+        $("veZo").onclick = function () { veZoom(0.5); };
+        $("veScroll").oninput = function () { var w = veV.b - veV.a, D = buffer.duration; veV = { a: (this.value / 1000) * (D - w), b: (this.value / 1000) * (D - w) + w }; veView(); tlDraw(); };
+        tlCv.addEventListener("wheel", function (e) {
+          if (!veOn || !buffer) return;
+          var r = tlCv.getBoundingClientRect(), w = veV.b - veV.a;
+          if (e.ctrlKey || e.metaKey) { e.preventDefault(); veZoom(Math.exp(-e.deltaY * 0.01), veT(e.clientX - r.left)); }
+          else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+            e.preventDefault(); var dt = ((e.deltaX || e.deltaY) / r.width) * w; veV = { a: veV.a + dt, b: veV.b + dt }; veView(); tlDraw();
+          }
+        }, { passive: false });
+        function vePt(e) { var r = tlCv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+        function veHit(p) { var hs = veHandles(); if (hs) for (var k in hs) if (Math.abs(p.x - hs[k][0]) <= 14 && Math.abs(p.y - hs[k][1]) <= 16) return k; return null; }
+        tlCv.addEventListener("pointerdown", function (e) {
+          if (!veOn || !veCur) return;
+          e.preventDefault(); try { tlCv.setPointerCapture(e.pointerId); } catch (er) {}
+          var p = vePt(e), k = veHit(p);
+          veDrag = k ? { k: k, y0: p.y, p0: veSel.p, v0: veSel.v } : { k: "new", x0: p.x, t0: veT(p.x) };
+        });
+        tlCv.addEventListener("pointermove", function (e) {
+          if (!veOn || !veCur) return;
+          var p = vePt(e), d = veDrag, t = veT(p.x);
+          if (!d) { var k = veHit(p); tlCv.style.cursor = k ? (k === "l" || k === "r" ? "ew-resize" : "ns-resize") : ""; return; }
+          var S = veSel, cl = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
+          if (d.k === "new") {
+            if (Math.abs(p.x - d.x0) < 4 && !d.mv) return; d.mv = true;
+            var end = veCur.length / veSrc.sampleRate, a = cl(Math.min(d.t0, t), 0, end), b = cl(Math.max(d.t0, t), 0, end);
+            veSel = { s: a, e: b, kL: 1, kR: 1, p: 0, v: 1 };
+          } else { var B = veBox();
+            if (d.k === "l") S.kL = Math.round(cl((B.m - t) / B.h, 0.25, 4) * 100) / 100;
+            if (d.k === "r") S.kR = Math.round(cl((t - B.m) / B.h, 0.25, 4) * 100) / 100;
+            if (d.k === "t") S.p = cl(Math.round(d.p0 + (d.y0 - p.y) / 8), -12, 12);
+            if (d.k === "b") S.v = cl(Math.round((d.v0 + (d.y0 - p.y) / 100) * 20) / 20, 0, 2);
+          }
+          veInfo(); tlDraw();
+        });
+        function veUp(e) {
+          var d = veDrag; if (!d) return; veDrag = null;
+          if (d.k === "new" && !d.mv && e.type === "pointerup") { // click = seek
+            var was = playing; stopSource(); offset = Math.max(0, Math.min(buffer.duration, d.t0));
+            if (was) startPlay(); else { setBtns(); draw(); }
+          } else if (d.k === "new" && veSel && veSel.e - veSel.s < 0.03) veSel = null;
+          else if (veSel && veSel.e - veSel.s > 12) { veSel = null; toast("12 sec se chhota hissa chuno (ek shabd ya line)."); }
+          veInfo(); tlDraw();
+        }
+        tlCv.addEventListener("pointerup", veUp);
+        tlCv.addEventListener("pointercancel", veUp);
+        $("veListen").onclick = function () {
+          if (!veSel) return; ensureCtx(); if (playing) { offset = pos(); stopSource(); setBtns(); } veStop();
+          veBusy("Preview ban raha hai…", function () {
+            var r = veProc(), b = ctx.createBuffer(1, r.y.length, veSrc.sampleRate), g = ctx.createGain();
+            b.copyToChannel(r.y, 0); g.gain.value = sep.vocalVol || 1; veNode = ctx.createBufferSource(); veNode.buffer = b;
+            veNode.connect(g); g.connect(master); veNode.start(); veInfo();
+          });
+        };
+        $("veApply").onclick = function () {
+          if (!veSel) return; veStop();
+          veBusy("Edit lag raha hai…", function () {
+            var r = veProc(), x = veCur, sr = veSrc.sampleRate, nx = new Float32Array(x.length - (r.e0 - r.s0) + r.y.length), s = veSel.s;
+            nx.set(x.subarray(0, r.s0)); nx.set(r.y, r.s0); nx.set(x.subarray(r.e0), r.s0 + r.y.length);
+            veHist.push(veCur); if (veHist.length > 12) veHist.shift();
+            veCur = nx; veSel = { s: s, e: s + r.y.length / sr, kL: 1, kR: 1, p: 0, v: 1 }; veRebuild();
+            toast("✔ Edit lag gaya. Song ab " + fmt(buffer.duration) + " ka hai; Play ya Export me naya vocal bajega.");
+          });
+        };
+        $("veUndo").onclick = function () { if (!veHist.length) return; veStop(); veCur = veHist.pop(); veSel = null; veRebuild(); toast("↩ Pichla edit hata diya."); };
+        $("veOrig").onclick = function () {
+          if (!veOrig || veCur === veOrig) return; veStop();
+          veHist.push(veCur); veCur = veOrig; veSel = null; veRebuild(); toast("⟲ Original vocal wapas aa gaya (Undo se edit laut sakta hai).");
+        };
+
+        renderTips(); draw();
+      })();
+    </script>
+  </body>
+</html>

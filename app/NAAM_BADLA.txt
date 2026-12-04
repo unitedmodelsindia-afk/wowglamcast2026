@@ -1,0 +1,46 @@
+AK Song Generator - naam badalne wali files
+Ye files purane AK Music Studio folder mein replace karo (assets/ aur engine/ waise hi rakho).
+Badla: har jagah "AK Music Studio / My Music Studio / AK MEDIA Music Studio" -> "AK Song Generator".
+"Suno jaisa / Suno-style" likha hata diya (Suno doosri company ka trademark hai).
+1_INSTALL.bat: step numbering [1/6]..[6/6] + [7/7] ko theek karke [1/7]..[7/7] kiya.
+
+Installer (.nsi) mein bhi khud badalna hoga:
+- Name / Caption / shortcut "AK Music Studio.lnk" -> "AK Song Generator.lnk"
+- taskkill /fi "WINDOWTITLE eq My Music Studio*" -> "AK Song Generator*" (2_START.bat ka title ab yahi hai)
+- Registry: Software\AK Media\AK Music Studio -> naya key, par purana key bhi padho taaki purane users ka folder mile
+- Folder naam AK_Music_Studio_Suno_UI -> AK_Song_Generator (purane naam bhi search list mein rakho)
+
+REMIX STUDIO JODA (15 Nov 2026)
+- assets/remix/ mein AI Music Remix Studio (index.html + hark css/js) daal diya.
+- app.py mein naya "Remix Studio" tab: button dabao, Remix Studio PC ke browser mein khulta hai. Alag Electron app (79 MB) ki zarurat nahi.
+- Installer (.nsi) mein assets\remix\ folder ki 4 files bhi add karni hongi.
+
+== Desi Style (RagaLoRA) - 2026-11-15 ==
+- Create tab: naya "Desi Style" checkbox + "taakat" slider (default 0.8).
+- RagaLoRA (veeceey/RagaLoRA-indian-music-ace-step, Apache-2.0, 44 MB) 1_INSTALL.bat se adapters\RagaLoRA\ mein download hota hai.
+- Engine ab "--adapters adapters" ke saath start hota hai. Agar purana ace-server.exe ye flag na samjhe to app khud bina iske chalta hai (toggle bas kaam nahi karega).
+- Pehle se install hai? 1_INSTALL.bat ek baar dobara chalao - sirf 44 MB download hoga.
+- Credit/License: RagaLoRA by Varun Chawla, Apache-2.0 (license copy installer ke saath rakhna).
+
+== Variety Engine + Asli Stems - 2026-11-15 ==
+- variety.py: "Auto" par har gaane ke liye genre ke hisaab se alag key (sur), major/minor, BPM, taal, instruments aur vocal rang chunta hai. User ki apni chuni setting kabhi nahi badalti. Create tab mein "Har baar nayi dhun (Variety)" checkbox + Halka/Medium/Zyada.
+- AI ki creativity (LM temperature) Auto mein 0.85 -> 0.95, Exact Lyrics mein 0.7 -> 0.85 (lyrics phir bhi bilkul fix rehti hain).
+- stems.py + naya "Stems + Mixer" tab: Demucs htdemucs_6s (MIT) - awaaz / drums / bass / guitar / piano / baaki. Har stem ka volume, mute, left-right; presets (Karaoke, Acapella, Awaaz aage...). Mix ko Meri Songs mein naya version bana sakte ho. Stems ZIP kisi bhi DAW ke liye.
+- 1_INSTALL.bat: Stems step (torch 2.5.1 CPU + demucs 4.0.1 + model, ~900 MB). Fail ho to bhi app chalega.
+- Pehle se install hai? 1_INSTALL.bat ek baar chalao.
+
+== Suno-user review fixes - 2026-11-15 ==
+- Edit tab: "Gaana aage badhao (Extend)" - 15 se 90 sec aage, naye lyrics optional, 2 takes, kul 8 min tak (engine repaint outpaint).
+- Create tab: "AI se lyrics likhwao" button - description se poore lyrics (engine lm_mode "inspire"), gaana nahi banta.
+- Create tab: "Kitne gaane ek saath" ab dikhta hai (1-3). Version 2/3 player ab apne aap dikhte hain.
+
+== Auto Master - 2026-11-15 ==
+- master.py: har naya gaana Suno/Spotify jaisi loudness (~-14 LUFS, BS.1770 jaisa naap) + -1 dB soft limiter. Gaana WAV mein save hota hai. Koi naya install nahi.
+- Band karna ho to: set AK_NO_MASTER=1 (2_START.bat mein).
+
+== Asli Voice Clone - 2026-11-16 ==
+- Pehle wala "Custom Voice" asli clone nahi tha (engine sirf poore gaane ka sound-rang leta hai).
+- Naya tab "Meri Awaaz (Voice Clone)": Demucs se awaaz alag -> Seed-VC (zero-shot singing voice conversion) aapki 5-25 sec recording jaisi awaaz banata hai -> music ke saath jod ke Auto Master. Training nahi chahiye.
+- Options: Quality (10/30/50 steps), sur upar/neeche (+-12), awaaz volume, Meri Songs mein naya version. Permission box zaroori.
+- 1_INSTALL.bat: Voice Clone step (Seed-VC alag venv .venv_vc, Python 3.10, torch 2.4.0 CPU, ~2.5 GB + models auto-download). Fail ho to bhi app chalega.
+- LICENSE: Seed-VC GPL-3.0 hai, isliye app ab GPL-3.0 ke saath (LICENSE_NOTICE.txt, LICENSE_GPL-3.0.txt).

@@ -1,0 +1,43 @@
+name: build-song-generator
+on:
+  push:
+    branches: [song-gen-app]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /V2 setup.nsi
+          Get-Item AK_Song_Generator_Setup_v15.exe | Select-Object Length
+      - name: Silent install test
+        shell: pwsh
+        run: |
+          Start-Process -Wait .\AK_Song_Generator_Setup_v15.exe -ArgumentList "/S","/D=C:\AKSG_test"
+          Get-ChildItem C:\AKSG_test | Select-Object Name
+          if (!(Test-Path C:\AKSG_test\offline_guard.py)) { throw "install fail" }
+          if (!(Test-Path C:\AKSG_test\engine\ace-server.exe)) { throw "engine missing" }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Offline run test (Windows)
+        continue-on-error: true
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          pip install -q -r C:\AKSG_test\requirements.txt
+          $env:WAIT = "100"
+          python ci\offline_test.py C:\AKSG_test 2>&1 | Select-Object -Last 30
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete song-gen-v15 --yes --cleanup-tag 2>$null
+          $a = @("AK_Song_Generator_Setup_v15.exe")
+          if (Test-Path offline_result.json) { $a += "offline_result.json" }
+          gh release create song-gen-v15 @a --target song-gen-app --title "AK Song Generator v15 (100% offline)" --notes "Windows setup"

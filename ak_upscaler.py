@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""AK Video Upscaler Pro - AK MEDIA
+"""AK Cine Studio (pehle: AK Video Upscaler Pro) - AK MEDIA
 AI video ko frame-by-frame (har ek image) Real-ESRGAN se upscale karta hai:
 720p -> Full HD 1080p / 2K / Ultra HD 4K. Camera jaisa look, HDR look, HDR10 export.
 Audio, timing aur lip-sync same rehte hain. Windows exe, sab kuch andar hi hai."""
 import os, sys, json, time, shutil, subprocess, threading, queue, tempfile, math, glob, traceback
 from fractions import Fraction
 
-APP = "AK Video Upscaler Pro"
-VER = "1.4"
+APP = "AK Cine Studio"
+VER = "2.0"
 NOWIN = 0x08000000 if os.name == "nt" else 0
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -34,6 +34,7 @@ ESRGAN_MODELS = res("esrgan_models")
 RIFE = os.environ.get("AK_RIFE") or tool("rife-ncnn-vulkan")
 RIFE_MODEL = res("rife-v4.6")
 LVP_DIR = res("lavapipe")
+FACE_DIR = os.environ.get("AK_FACE_DIR") or res("facefix_models")
 
 
 def soft_env():
@@ -108,6 +109,66 @@ def probe(path):
             "trc": s.get("color_transfer", ""), "prim": s.get("color_primaries", ""),
             "csp": s.get("color_space", ""),
             "frames": int(round(dur * float(fps))) if dur else 0}
+
+
+REELS = {
+    "Original size (jaisa video)": "orig",
+    "Reels / Shorts 9:16 (blur bg)": "9x16b",
+    "Reels / Shorts 9:16 (crop)": "9x16c",
+    "Square 1:1 (blur bg)": "1x1b",
+    "Square 1:1 (crop)": "1x1c",
+    "YouTube 16:9 (blur bg)": "16x9b",
+    "YouTube 16:9 (crop)": "16x9c",
+}
+FACEFIX = {"Face Fix: Off": 0.0, "Face Fix: Halka (natural)": 0.5, "Face Fix: Full (AI chehra saaf)": 0.85}
+FEATURES = [
+    ("AI Upscale har frame", "720p video ko Full HD 1080p, 2K ya 4K banata hai. Real-ESRGAN AI har ek frame ko alag se saaf karta hai."),
+    ("Face Fix (NEW)", "AI video mein bigde chehre, aankhen aur daant GFPGAN AI se saaf. Halka ya Full, dono option."),
+    ("Reels / Shorts mode (NEW)", "Ek click mein 9:16, 1:1 ya 16:9. Blur background ya crop, Instagram aur YouTube Shorts ready."),
+    ("Pro camera look", "Natural Pro, Cinematic, HDR look, sharpness aur film grain. Plastic AI skin hatata hai."),
+    ("Mobile Pro mode", "iPhone ya kisi bhi Android ka video: shake hatao (gimbal jaisa), noise saaf, HDR theek, lip-sync safe FPS."),
+    ("Smooth Motion", "RIFE AI se 2x FPS (24 se 48), makhan jaisi motion."),
+    ("Asli HDR10 export", "HDR TV aur YouTube HDR ke liye 10-bit HDR10 file."),
+    ("10 Voice effects", "Voice Clean, Deep Hero, Male se Female, Bachcha, Radio, Echo, Robot aur Mute. 'Suno' se 10 sec pehle sun lo."),
+    ("Background music", "Apna MP3 lagao, video jitna lamba khud katega, end mein fade, volume aap chuno."),
+    ("Logo watermark", "Apna logo kisi bhi kone mein, size aur opacity apni marzi."),
+    ("Drag & Drop + Batch", "Video, folder, logo, music seedha window mein daalo. Ek saath kai videos."),
+    ("Pehle / Baad Preview", "Poora video chalane se pehle 1 frame pe result dekh lo."),
+    ("100% Offline", "Sab kuch aapke PC pe. Internet nahi chahiye, video kahin bahar nahi jaata."),
+]
+
+
+def frame_size(w, h, o):
+    """(tw, th, need) - output size aur kitna bada karna hai."""
+    S = o["short"]
+    m = o.get("reels", "orig")
+    if m == "orig":
+        tw, th = target_size(w, h, S)
+        return tw, th, S / float(min(w, h))
+    L = int(round(S * 16 / 9 / 2.0)) * 2
+    FW, FH = {"9x16": (S, L), "1x1": (S, S), "16x9": (L, S)}[m[:-1]]
+    need = max(FW / w, FH / h) if m.endswith("c") else min(FW / w, FH / h)
+    return FW, FH, need
+
+
+def size_chain(o, tw, th, flags="lanczos+accurate_rnd+full_chroma_int"):
+    m = o.get("reels", "orig")
+    if m == "orig":
+        return f"scale={tw}:{th}:flags={flags}"
+    if m.endswith("c"):
+        return f"scale={tw}:{th}:force_original_aspect_ratio=increase:flags={flags},crop={tw}:{th},setsar=1"
+    bw, bh = tw // 4 // 2 * 2, th // 4 // 2 * 2
+    return (f"split[rA][rB];[rA]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},"
+            f"boxblur=18:2,eq=brightness=-0.07:saturation=0.9,scale={tw}:{th},setsar=1[rG];"
+            f"[rB]scale={tw}:{th}:force_original_aspect_ratio=decrease:flags={flags},setsar=1[rF];"
+            f"[rG][rF]overlay=(W-w)/2:(H-h)/2")
+
+
+def pick_scale(model, need):
+    if model == "realesrgan-x4plus":
+        return model, 4
+    sc = 2 if need <= 2.0 else (3 if need <= 3.0 else 4)
+    return f"realesr-animevideov3-x{sc}", sc
 
 
 def target_size(w, h, short):
@@ -194,9 +255,12 @@ class Job:
         info = probe(self.src)
         if not info["w"]:
             raise RuntimeError("Video padh nahi paya (kharab ya unsupported file).")
-        tw, th = target_size(info["w"], info["h"], o["short"])
+        tw, th, need = frame_size(info["w"], info["h"], o)
+        self.tw, self.th = tw, th
         name = os.path.splitext(os.path.basename(self.src))[0]
         tag = {1080: "FullHD_1080p", 1440: "2K_1440p", 2160: "4K_UHD"}[o["short"]]
+        if o.get("reels", "orig") != "orig":
+            tag = {"9x16": "Reels9x16", "1x1": "Square", "16x9": "YouTube16x9"}[o["reels"][:-1]] + "_" + tag
         if o["hdr10"]:
             tag += "_HDR10"
         out = os.path.join(self.outdir, f"{name}_AK_{tag}.mp4")
@@ -241,13 +305,8 @@ class Job:
                     fps = fps * 2
                     self.log(f"     Ab {len(frames)} frames, {float(fps):.2f} fps.")
 
-            model = o["model"]
-            short_src = min(info["w"], info["h"])
-            if model == "realesrgan-x4plus":
-                scale = 4
-            else:
-                scale = 2 if short_src * 2 >= o["short"] else (3 if short_src * 3 >= o["short"] else 4)
-                model = f"realesr-animevideov3-x{scale}"
+            model, scale = pick_scale(o["model"], need)
+            fixer = self.face_fixer()
             self.log(f"2/4  AI upscale har frame pe: model {model}, {scale}x  ({o['device_label']})")
 
             # batches => disk kam bharega
@@ -277,6 +336,9 @@ class Job:
                 per = el / done
                 self.log(f"     Frames {done}/{total} ho gaye  |  {per:.1f} sec/frame  |  "
                          f"baaki ~{fmt_t(per * (total - done))}")
+                if fixer:
+                    nf = fixer.fix_dir(bout, self.check)
+                    self.log(f"     Face Fix: {nf}/{len(chunk)} frames mein chehra theek kiya.")
                 self.progress(done, total, "AI upscale + encode")
                 seg = os.path.join(work, f"seg{len(segs):04d}.mp4")
                 self.encode_seg(bout, fps, vf, seg)
@@ -341,6 +403,17 @@ class Job:
         f.append(f"fps={fps.numerator}/{fps.denominator}")
         return ",".join(f), fps
 
+    def face_fixer(self):
+        st = self.o.get("facefix", 0)
+        if not st:
+            return None
+        try:
+            import facefix
+            return facefix.FaceFixer(FACE_DIR, use_gpu=self.o.get("device") != "cpu", strength=st, log=self.log)
+        except Exception as e:
+            self.log("     Face Fix nahi chal paya, bina uske jaari hai: " + str(e)[:200])
+            return None
+
     def gpu_args(self, kind):
         d = self.o.get("device", "auto")
         if d == "cpu":
@@ -371,7 +444,7 @@ class Job:
 
     def final_filter(self, tw, th):
         o = self.o
-        f = [f"scale={tw}:{th}:flags=lanczos+accurate_rnd+full_chroma_int"]
+        f = [size_chain(o, tw, th)]
         f += look_filters(o["look"], o["sharp"], o["grain"], o["deflicker"])
         self.vf_pre, self.tw = ",".join(f), tw
         f = []
@@ -504,7 +577,7 @@ def default_opts():
             "deflicker": True, "smooth": False, "hdr10": False, "device": "auto", "device_label": "Auto",
             "crf": 15, "preset": "slow", "batch": 40, "tile": 0,
             "logo": "", "logo_pos": "TR", "logo_size": 12, "logo_op": 0.85,
-            "voice": "orig", "music": "", "music_vol": 0.3}
+            "voice": "orig", "music": "", "music_vol": 0.3, "facefix": 0.0, "reels": "orig"}
 
 
 # ------------------------------------------------------------------ GUI
@@ -593,15 +666,16 @@ def gui():
             hdr = tk.Frame(self.root, bg=BG)
             hdr.pack(fill="x", padx=16, pady=(12, 4))
             tk.Label(hdr, text="AK", bg=ACC, fg="#111", font=("Segoe UI Black", 16), padx=8).pack(side="left")
-            tk.Label(hdr, text="  Video Upscaler Pro", bg=BG, fg=FG, font=("Segoe UI Semibold", 18)).pack(side="left")
-            tk.Label(hdr, text="   har frame AI se  |  720p  ->  Full HD / 2K / 4K", bg=BG, fg=MUTED,
+            tk.Label(hdr, text="  Cine Studio", bg=BG, fg=FG, font=("Segoe UI Semibold", 18)).pack(side="left")
+            tk.Label(hdr, text="   AI Upscale  |  Face Fix  |  Reels  |  Voice  |  100% Offline", bg=BG, fg=MUTED,
                      font=("Segoe UI", 10)).pack(side="left", pady=(6, 0))
             tk.Label(hdr, text="AK MEDIA", bg=BG, fg=ACC, font=("Segoe UI", 10, "bold")).pack(side="right")
+            ttk.Button(hdr, text="\u2605 Features", command=self.show_features).pack(side="right", padx=(0, 14))
 
             # bottom
             bot = tk.Frame(self.root, bg=BG)
             bot.pack(side="bottom", fill="x", padx=16, pady=(0, 14))
-            self.go = ttk.Button(bot, text="UPSCALE SHURU KARO", style="Go.TButton", command=self.start)
+            self.go = ttk.Button(bot, text="SHURU KARO", style="Go.TButton", command=self.start)
             self.go.pack(side="right")
             self.stopb = ttk.Button(bot, text="Roko", style="Stop.TButton", command=self.stop)
             self.st_lbl = tk.Label(bot, text="Tayyar", bg=BG, fg=MUTED, font=("Segoe UI", 10), anchor="w")
@@ -631,6 +705,8 @@ def gui():
             lgf.pack(fill="x", pady=(6, 0))
             self.vcf = ttk.Frame(left, style="Panel.TFrame")
             self.vcf.pack(fill="x", pady=(6, 0))
+            self.frf = ttk.Frame(left, style="Panel.TFrame")
+            self.frf.pack(fill="x", pady=(6, 0))
 
             pv = ttk.Frame(left, style="Panel.TFrame")
             pv.pack(fill="x", pady=(8, 0))
@@ -659,6 +735,8 @@ def gui():
                 "stab": tk.BooleanVar(value=c.get("stab", True)),
                 "logo": tk.StringVar(value=c.get("logo", "")),
                 "voice": tk.StringVar(value=c.get("voice", list(VOICES)[0])),
+                "facefix": tk.StringVar(value=c.get("facefix", list(FACEFIX)[0])),
+                "reels": tk.StringVar(value=c.get("reels", list(REELS)[0])),
                 "music": tk.StringVar(value=c.get("music", "")),
                 "music_vol": tk.StringVar(value=c.get("music_vol", list(MUSIC_VOL)[1])),
                 "logo_pos": tk.StringVar(value=c.get("logo_pos", list(LOGO_POS)[0])),
@@ -666,7 +744,7 @@ def gui():
                 "logo_op": tk.StringVar(value=c.get("logo_op", list(LOGO_OP)[1])),
                 "device": tk.StringVar(value=c.get("device", "Auto (GPU, warna CPU)")),
                 "quality": tk.StringVar(value=c.get("quality", "Ultra (best)")),
-                "out": tk.StringVar(value=c.get("out", os.path.join(os.path.expanduser("~"), "Videos", "AK Upscaled"))),
+                "out": tk.StringVar(value=c.get("out", os.path.join(os.path.expanduser("~"), "Videos", "AK Cine Studio"))),
             }
             if self.vars["look"].get() not in LOOKS:
                 self.vars["look"].set("Natural Pro (saaf, crisp)")
@@ -680,6 +758,16 @@ def gui():
                     self.vars[k].set(list(d)[0 if k == "voice" else 1])
             if self.vars["music"].get() and not os.path.isfile(self.vars["music"].get()):
                 self.vars["music"].set("")
+            for k, d in (("facefix", FACEFIX), ("reels", REELS)):
+                if self.vars[k].get() not in d:
+                    self.vars[k].set(list(d)[0])
+            frf = self.frf
+            ttk.Label(frf, text="FACE", style="H.TLabel").pack(side="left")
+            ttk.Combobox(frf, textvariable=self.vars["facefix"], values=list(FACEFIX), state="readonly",
+                         width=28).pack(side="left", padx=(10, 12))
+            ttk.Label(frf, text="REELS", style="H.TLabel").pack(side="left")
+            ttk.Combobox(frf, textvariable=self.vars["reels"], values=list(REELS), state="readonly",
+                         width=28).pack(side="left", padx=(6, 0))
             vcf = self.vcf
             ttk.Label(vcf, text="VOICE", style="H.TLabel").pack(side="left")
             ttk.Combobox(vcf, textvariable=self.vars["voice"], values=list(VOICES), state="readonly",
@@ -768,6 +856,27 @@ def gui():
             self.log("Tip: pehle 'Preview' se 1 frame dekh lo. GPU (Nvidia/AMD/Intel) ho to bahut tez chalta hai.")
 
         # ---- helpers
+        def show_features(self):
+            top = tk.Toplevel(self.root, bg=BG)
+            top.title(f"{APP} v{VER} - Features")
+            top.transient(self.root)
+            tk.Label(top, text=f"{APP}  v{VER}", bg=BG, fg=ACC, font=("Segoe UI Semibold", 16)).pack(
+                anchor="w", padx=18, pady=(14, 2))
+            tk.Label(top, text="Har feature ek nazar mein", bg=BG, fg=MUTED, font=("Segoe UI", 10)).pack(
+                anchor="w", padx=18, pady=(0, 8))
+            box = tk.Frame(top, bg=BG)
+            box.pack(fill="both", expand=True, padx=18)
+            for i, (t, d) in enumerate(FEATURES):
+                card = tk.Frame(box, bg=CARD, padx=10, pady=5)
+                card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=4, pady=4)
+                tk.Label(card, text="\u2605 " + t, bg=CARD, fg=ACC2 if "NEW" in t else ACC,
+                         font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
+                tk.Label(card, text=d, bg=CARD, fg=FG, font=("Segoe UI", 9), anchor="w", justify="left",
+                         wraplength=330).pack(fill="x")
+            box.columnconfigure(0, weight=1, uniform="c")
+            box.columnconfigure(1, weight=1, uniform="c")
+            ttk.Button(top, text="Theek hai", command=top.destroy).pack(pady=12)
+
         def log(self, t):
             self.logt.insert("end", t + "\n")
             self.logt.see("end")
@@ -926,6 +1035,8 @@ def gui():
             o["stab"] = bool(v["stab"].get())
             o["logo"] = v["logo"].get()
             o["voice"] = VOICES[v["voice"].get()]
+            o["facefix"] = FACEFIX[v["facefix"].get()]
+            o["reels"] = REELS[v["reels"].get()]
             o["music"] = v["music"].get()
             o["music_vol"] = MUSIC_VOL[v["music_vol"].get()]
             o["logo_pos"] = LOGO_POS[v["logo_pos"].get()]
@@ -1084,6 +1195,8 @@ def gui():
         windnd.hook_dropfiles(root, func=dropped, force_unicode=True)
     except Exception as e:
         app.log("Drag & drop band (" + str(e)[:80] + ") - '+ Video daalo' use karo.")
+    if "--features" in sys.argv:
+        root.after(1500, app.show_features)
     start = [a for a in sys.argv[1:] if not a.startswith("--")]
     if start:  # EXE icon pe video chhoda
         root.after(300, lambda: app.add_files(start))
@@ -1092,7 +1205,7 @@ def gui():
 
 def render_preview(f, o, log):
     info = probe(f)
-    tw, th = target_size(info["w"], info["h"], o["short"])
+    tw, th, need = frame_size(info["w"], info["h"], o)
     work = tempfile.mkdtemp(prefix="ak_pv_")
     try:
         src = os.path.join(work, "in")
@@ -1104,22 +1217,19 @@ def render_preview(f, o, log):
                  os.path.join(src, "000001.png")])
         if r.returncode != 0:
             raise RuntimeError(r.stderr)
-        model = o["model"]
-        short_src = min(info["w"], info["h"])
-        if model == "realesrgan-x4plus":
-            scale = 4
-        else:
-            scale = 2 if short_src * 2 >= o["short"] else (3 if short_src * 3 >= o["short"] else 4)
-            model = f"realesr-animevideov3-x{scale}"
+        model, scale = pick_scale(o["model"], need)
         job = Job(f, work, dict(o), log, lambda *a: None, lambda: False)
         code, n, txt = job.upscale_dir(src, out, model, scale, 1, 0, 1)
         if n < 1:
             raise RuntimeError("AI upscale nahi chala:\n" + txt)
+        fx = job.face_fixer()
+        if fx:
+            log("Face Fix: " + ("chehra mila, theek kiya." if fx.fix_dir(out) else "is frame mein chehra nahi mila."))
         before = os.path.join(tempfile.gettempdir(), "ak_preview_before.png")
         after = os.path.join(tempfile.gettempdir(), "ak_preview_after.png")
         run([FFMPEG, "-v", "error", "-y", "-i", os.path.join(src, "000001.png"), "-vf",
-             f"scale={tw}:{th}:flags=bicubic", before])
-        lf = ",".join([f"scale={tw}:{th}:flags=lanczos"] + look_filters(o["look"], o["sharp"], o["grain"], False, still=True))
+             size_chain(o, tw, th, "bicubic"), before])
+        lf = ",".join([size_chain(o, tw, th, "lanczos")] + look_filters(o["look"], o["sharp"], o["grain"], False, still=True))
         lg = logo_filter(o, tw)
         if lg:
             r = run([FFMPEG, "-v", "error", "-y", "-i", os.path.join(out, "000001.png"), "-i", o["logo"],
@@ -1152,6 +1262,10 @@ def cli(argv):
             o["hdr10"] = True
         if a.startswith("source="):
             o["source"] = a[7:]
+        if a.startswith("face="):
+            o["facefix"] = float(a[5:])
+        if a.startswith("reels="):
+            o["reels"] = a[6:]
         if a.startswith("voice="):
             o["voice"] = a[6:]
         if a.startswith("music="):

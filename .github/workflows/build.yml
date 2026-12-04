@@ -43,12 +43,19 @@ jobs:
           Get-Content lavapipe\lvp_icd.x86_64.json
           Get-ChildItem lavapipe
           Get-ChildItem *.dll
+          New-Item -ItemType Directory facefix_models | Out-Null
+          curl.exe -L --fail --retry 5 -o facefix_models\gfpgan_1.4.onnx https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/gfpgan_1.4.onnx
+          curl.exe -L --fail --retry 5 -o facefix_models\yunet.onnx https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+          Get-ChildItem facefix_models
+          pip install pillow onnxruntime-directml opencv-python-headless numpy
       - name: Smoke test (CPU, real AI)
         continue-on-error: true
         timeout-minutes: 12
         shell: pwsh
         run: |
-          pip install pillow
+          python -c "import onnxruntime as o; print(o.get_available_providers())"
+          curl.exe -L --fail --retry 5 -o face.jpg https://thumb.wikimedia.org/wikipedia/commons/thumb/8/89/Katharine_Hepburn_publicity_photograph.jpg/960px-Katharine_Hepburn_publicity_photograph.jpg
+          .\ffmpeg.exe -v error -y -loop 1 -i face.jpg -f lavfi -i sine=d=0.25 -t 0.25 -r 8 -vf "scale=-2:160,format=yuv420p" -shortest fv.mp4
           .\ffmpeg.exe -v error -y -f lavfi -i testsrc2=s=90x160:r=24:d=0.125 -f lavfi -i sine=d=0.25 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest t.mp4
           .\ffmpeg.exe -v error -y -f lavfi -i "color=c=black@0.0:s=400x200,format=rgba" -frames:v 1 ak_logo.png
           .\ffmpeg.exe -v error -y -ss 1 -i rl\onepiece_demo.mp4 -t 0.09 -vf scale=-2:120 -c:v libx264 -pix_fmt yuv420p t2.mp4
@@ -60,6 +67,7 @@ jobs:
           $sw = [Diagnostics.Stopwatch]::StartNew(); .\realesrgan-ncnn-vulkan.exe -i small.png -o o1.png -n realesr-animevideov3-x2 -s 2 -g 0 2>&1 | Select-Object -Last 6; "anim x2 64px: $($sw.Elapsed.TotalSeconds)s"; Test-Path o1.png
           $sw = [Diagnostics.Stopwatch]::StartNew(); .\realesrgan-ncnn-vulkan.exe -i small.png -o o2.png -n realesrgan-x4plus -s 4 -g 0 2>&1 | Select-Object -Last 6; "x4plus 64px: $($sw.Elapsed.TotalSeconds)s"; Test-Path o2.png
           python ak_upscaler.py --cli t.mp4 testout 1080 realesr-animevideov3 cine cpu source=mob24 voice=robot 2>&1
+          python ak_upscaler.py --cli fv.mp4 testout 1080 realesr-animevideov3 natural auto face=0.85 reels=9x16b 2>&1
           python ak_upscaler.py --cli t2.mp4 testout 1080 realesrgan-x4plus natural auto 2>&1
           Get-ChildItem testout
           Remove-ItemProperty -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Name $j
@@ -69,17 +77,17 @@ jobs:
         run: |
           pip install pyinstaller==6.11.1 pillow windnd
           $dlls = (Get-ChildItem *.dll | ForEach-Object { "--add-binary"; "$($_.Name);." })
-          pyinstaller --noconfirm --onefile --windowed --name AK_Video_Upscaler_Pro --icon app.ico `
+          pyinstaller --noconfirm --onefile --windowed --name AK_Cine_Studio --icon app.ico `
             --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." `
             --add-binary "realesrgan-ncnn-vulkan.exe;." --add-binary "rife-ncnn-vulkan.exe;." @dlls `
-            --add-data "esrgan_models;esrgan_models" --add-data "rife-v4.6;rife-v4.6" --add-binary "lavapipe\vulkan_lvp.dll;lavapipe" --add-data "lavapipe\lvp_icd.x86_64.json;lavapipe" --add-data "app.ico;." --hidden-import windnd `
+            --add-data "esrgan_models;esrgan_models" --add-data "rife-v4.6;rife-v4.6" --add-binary "lavapipe\vulkan_lvp.dll;lavapipe" --add-data "lavapipe\lvp_icd.x86_64.json;lavapipe" --add-data "app.ico;." --hidden-import windnd --hidden-import facefix --collect-binaries onnxruntime --add-data "facefix_models;facefix_models" `
             ak_upscaler.py
-          Get-Item dist\AK_Video_Upscaler_Pro.exe | Select-Object Length
+          Get-Item dist\AK_Cine_Studio.exe | Select-Object Length
       - name: GUI screenshot
         continue-on-error: true
         shell: pwsh
         run: |
-          $p = Start-Process dist\AK_Video_Upscaler_Pro.exe -ArgumentList "`"$PWD\t.mp4`" `"$PWD\ak_logo.png`"" -PassThru
+          $p = Start-Process dist\AK_Cine_Studio.exe -ArgumentList "`"$PWD\t.mp4`" `"$PWD\ak_logo.png`"" -PassThru
           Start-Sleep 25
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -88,13 +96,22 @@ jobs:
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("gui.png")
           Stop-Process -Id $p.Id -Force
+          Start-Sleep 3
+          $p = Start-Process dist\AK_Cine_Studio.exe -ArgumentList "--features" -PassThru
+          Start-Sleep 25
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("features.png")
+          Stop-Process -Id $p.Id -Force
       - name: Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete upscaler-pro-v14 --yes --cleanup-tag 2>$null
-          $assets = @("dist\AK_Video_Upscaler_Pro.exe")
+          gh release delete cine-studio-v20 --yes --cleanup-tag 2>$null
+          $assets = @("dist\AK_Cine_Studio.exe")
           if (Test-Path gui.png) { $assets += "gui.png" }
+          if (Test-Path features.png) { $assets += "features.png" }
+          $fv = Get-ChildItem testout\fv_*.mp4 -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($fv) { Copy-Item $fv.FullName smoke_face_reels.mp4; $assets += "smoke_face_reels.mp4" }
           if (Test-Path smoke_x4plus.mp4) { $assets += "smoke_x4plus.mp4" }
-          gh release create upscaler-pro-v14 @assets --target upscaler-pro-app --title "AK Video Upscaler Pro v1.4" --notes "Windows exe"
+          gh release create cine-studio-v20 @assets --target upscaler-pro-app --title "AK Cine Studio v2.0" --notes "Windows exe"

@@ -7,7 +7,7 @@ import os, sys, json, time, shutil, subprocess, threading, queue, tempfile, math
 from fractions import Fraction
 
 APP = "AK Cine Studio"
-VER = "2.0"
+VER = "2.1"
 NOWIN = 0x08000000 if os.name == "nt" else 0
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -589,7 +589,8 @@ def gui():
     except Exception:
         Image = ImageTk = None
 
-    BG, PANEL, CARD, FG, MUTED, ACC, ACC2 = "#0f1117", "#171a23", "#1f2330", "#eef1f7", "#8b93a7", "#f5b400", "#ff6b3d"
+    BG, PANEL, CARD, FG, MUTED, ACC, ACC2 = "#110b1d", "#1a1230", "#261a44", "#f4effd", "#a99bcb", "#ff3d9a", "#8f5bff"
+    NEWC = "#ffd23f"
 
     class App:
         def __init__(self, root):
@@ -654,10 +655,10 @@ def gui():
             self.root.option_add("*TCombobox*Listbox.foreground", FG)
             self.root.option_add("*TCombobox*Listbox.selectBackground", ACC)
             st.configure("TButton", background=CARD, foreground=FG, borderwidth=0, padding=(10, 6))
-            st.map("TButton", background=[("active", "#2a3042")])
-            st.configure("Go.TButton", background=ACC, foreground="#111", font=("Segoe UI", 12, "bold"), padding=(18, 10))
-            st.map("Go.TButton", background=[("active", "#ffc933"), ("disabled", "#555")])
-            st.configure("Stop.TButton", background=ACC2, foreground="#111", font=("Segoe UI", 11, "bold"), padding=(14, 10))
+            st.map("TButton", background=[("active", "#3a2a63")])
+            st.configure("Go.TButton", background=ACC, foreground="#ffffff", font=("Segoe UI", 12, "bold"), padding=(18, 10))
+            st.map("Go.TButton", background=[("active", "#ff66b2"), ("disabled", "#555")])
+            st.configure("Stop.TButton", background=ACC2, foreground="#ffffff", font=("Segoe UI", 11, "bold"), padding=(14, 10))
             st.configure("Horizontal.TProgressbar", troughcolor=CARD, background=ACC, bordercolor=CARD,
                          lightcolor=ACC, darkcolor=ACC, thickness=14)
             st.configure("Horizontal.TScale", background=PANEL, troughcolor=CARD)
@@ -665,7 +666,11 @@ def gui():
         def build(self):
             hdr = tk.Frame(self.root, bg=BG)
             hdr.pack(fill="x", padx=16, pady=(12, 4))
-            tk.Label(hdr, text="AK", bg=ACC, fg="#111", font=("Segoe UI Black", 16), padx=8).pack(side="left")
+            try:
+                self.logo_img = tk.PhotoImage(file=res("logo44.png"))
+                tk.Label(hdr, image=self.logo_img, bg=BG).pack(side="left")
+            except Exception:
+                tk.Label(hdr, text="AK", bg=ACC, fg="#fff", font=("Segoe UI Black", 16), padx=8).pack(side="left")
             tk.Label(hdr, text="  Cine Studio", bg=BG, fg=FG, font=("Segoe UI Semibold", 18)).pack(side="left")
             tk.Label(hdr, text="   AI Upscale  |  Face Fix  |  Reels  |  Voice  |  100% Offline", bg=BG, fg=MUTED,
                      font=("Segoe UI", 10)).pack(side="left", pady=(6, 0))
@@ -694,7 +699,7 @@ def gui():
             ttk.Button(row, text="Sab hatao", command=self.clear).pack(side="right")
             ttk.Button(row, text="Hatao", command=self.remove).pack(side="right", padx=6)
             ttk.Button(row, text="+ Video daalo", command=self.add).pack(side="right")
-            self.lb = tk.Listbox(left, bg=CARD, fg=FG, selectbackground=ACC, selectforeground="#111",
+            self.lb = tk.Listbox(left, bg=CARD, fg=FG, selectbackground=ACC, selectforeground="#ffffff",
                                  font=("Segoe UI", 10), borderwidth=0, highlightthickness=0, activestyle="none")
             self.lb.pack(fill="both", expand=True, pady=8)
             self.lb.bind("<<ListboxSelect>>", lambda e: self.show_info())
@@ -714,7 +719,7 @@ def gui():
             ttk.Label(pv, text="  settings check karne ke liye, poora video chalane se pehle", style="M.TLabel").pack(side="left")
 
             ttk.Label(left, text="LOG", style="H.TLabel").pack(anchor="w", pady=(10, 2))
-            self.logt = tk.Text(left, height=6, bg="#0b0d12", fg="#c9d1e3", font=("Consolas", 9),
+            self.logt = tk.Text(left, height=6, bg="#0c0815", fg="#c9d1e3", font=("Consolas", 9),
                                 borderwidth=0, highlightthickness=0, wrap="word")
             self.logt.pack(fill="both", expand=False)
 
@@ -852,7 +857,7 @@ def gui():
             ttk.Button(of, text="...", width=3, command=self.pick_out).pack(side="left", padx=(4, 0))
             ttk.Button(of, text="Kholo", command=self.open_out).pack(side="left", padx=(4, 0))
 
-            self.log(f"{APP} v{VER} tayyar. Video daalo, settings chuno, 'UPSCALE SHURU KARO' dabao.")
+            self.log(f"{APP} v{VER} tayyar. Video daalo, settings chuno, 'SHURU KARO' dabao.")
             self.log("Tip: pehle 'Preview' se 1 frame dekh lo. GPU (Nvidia/AMD/Intel) ho to bahut tez chalta hai.")
 
         # ---- helpers
@@ -869,7 +874,7 @@ def gui():
             for i, (t, d) in enumerate(FEATURES):
                 card = tk.Frame(box, bg=CARD, padx=10, pady=5)
                 card.grid(row=i // 2, column=i % 2, sticky="nsew", padx=4, pady=4)
-                tk.Label(card, text="\u2605 " + t, bg=CARD, fg=ACC2 if "NEW" in t else ACC,
+                tk.Label(card, text="\u2605 " + t, bg=CARD, fg=NEWC if "NEW" in t else ACC,
                          font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
                 tk.Label(card, text=d, bg=CARD, fg=FG, font=("Segoe UI", 9), anchor="w", justify="left",
                          wraplength=330).pack(fill="x")
@@ -899,7 +904,7 @@ def gui():
                 if not quiet:
                     self.log("Logo laga diya: " + os.path.basename(f) + "  (har output video pe aayega)")
             else:
-                self.logo_lbl.config(text="(koi logo nahi)  drag karo", fg="#8a8f98")
+                self.logo_lbl.config(text="(koi logo nahi)  drag karo", fg=MUTED)
                 if not quiet:
                     self.log("Logo hata diya.")
             self.save_cfg()
@@ -912,7 +917,7 @@ def gui():
 
         def set_music(self, f, quiet=False):
             self.vars["music"].set(f)
-            self.mus_lbl.config(text=os.path.basename(f)[:16] if f else "(no music)", fg=ACC if f else "#8a8f98")
+            self.mus_lbl.config(text=os.path.basename(f)[:16] if f else "(no music)", fg=ACC if f else MUTED)
             if not quiet:
                 self.log(("Music laga: " + os.path.basename(f)) if f else "Music hata diya.")
             self.save_cfg()

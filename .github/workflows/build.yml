@@ -80,7 +80,7 @@ jobs:
           pyinstaller --noconfirm --onefile --windowed --name AK_Cine_Studio --icon app.ico `
             --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." `
             --add-binary "realesrgan-ncnn-vulkan.exe;." --add-binary "rife-ncnn-vulkan.exe;." @dlls `
-            --add-data "esrgan_models;esrgan_models" --add-data "rife-v4.6;rife-v4.6" --add-binary "lavapipe\vulkan_lvp.dll;lavapipe" --add-data "lavapipe\lvp_icd.x86_64.json;lavapipe" --add-data "app.ico;." --hidden-import windnd --hidden-import facefix --collect-binaries onnxruntime --add-data "facefix_models;facefix_models" `
+            --add-data "esrgan_models;esrgan_models" --add-data "rife-v4.6;rife-v4.6" --add-binary "lavapipe\vulkan_lvp.dll;lavapipe" --add-data "lavapipe\lvp_icd.x86_64.json;lavapipe" --add-data "app.ico;." --add-data "logo44.png;." --hidden-import windnd --hidden-import facefix --collect-binaries onnxruntime --add-data "facefix_models;facefix_models" `
             ak_upscaler.py
           Get-Item dist\AK_Cine_Studio.exe | Select-Object Length
       - name: GUI screenshot
@@ -107,11 +107,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete cine-studio-v20 --yes --cleanup-tag 2>$null
+          gh release delete cine-studio-v21 --yes --cleanup-tag 2>$null
           $assets = @("dist\AK_Cine_Studio.exe")
           if (Test-Path gui.png) { $assets += "gui.png" }
           if (Test-Path features.png) { $assets += "features.png" }
           $fv = Get-ChildItem testout\fv_*.mp4 -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($fv) { Copy-Item $fv.FullName smoke_face_reels.mp4; $assets += "smoke_face_reels.mp4" }
           if (Test-Path smoke_x4plus.mp4) { $assets += "smoke_x4plus.mp4" }
-          gh release create cine-studio-v20 @assets --target upscaler-pro-app --title "AK Cine Studio v2.0" --notes "Windows exe"
+          gh release create cine-studio-v21 @assets --target upscaler-pro-app --title "AK Cine Studio v2.1" --notes "Windows exe"

@@ -12,6 +12,7 @@ jobs:
       - name: Bundle ffmpeg
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force app\bin | Out-Null
           Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ff.zip
           Expand-Archive ff.zip -DestinationPath ffx
           $f = Get-ChildItem ffx -Recurse -Filter ffmpeg.exe | Select-Object -First 1
